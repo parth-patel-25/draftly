@@ -66,7 +66,7 @@ profiles (id, email unique, full_name, avatar_url, created_at)
     │ 1
     │ owns
     ▼ N
-documents (id, title 1..160, content jsonb/TEXT, owner_id, created_at, updated_at)
+documents (id, title 1..160, content jsonb/TEXT, owner_id, created_at, updated_at, version)
     │ 1                         │ 1
     │ shared via                │ original uploads
     ▼ N                         ▼ N
@@ -80,6 +80,7 @@ UNIQUE(document_id, shared_with_user_id)
 
 - **Content format:** Tiptap/ProseMirror JSON (`{ type: "doc", content: [...] }`). The server validates the envelope (`type: "doc"`) and bounds serialized UTF-8 size at 1.5 MB (`MAX_CONTENT_BYTES`), while keeping node attributes extensible.
 - **Roles are not stored on documents.** A user's role is derived: `owner` if `owner_id` matches, otherwise the `permission` from their share row (`editor` or `viewer`). Non-collaborators get no row and a 404 from document reads to avoid leaking existence.
+- **Optimistic concurrency (`version`).** Every document has a monotonic `version` starting at `1`. Each successful update increments it inside the same atomic statement — the SQLite adapter uses `UPDATE … WHERE id = ? AND version = ? RETURNING version`, and Postgres uses an `UPDATE … WHERE id = ? AND version = ? RETURNING …` plus a `documents_bump_version` trigger (migration `202612290003_document_versions.sql`) so clients can never set the column directly. A write whose `baseVersion` no longer matches updates zero rows and the service raises `VersionConflictError` (409) carrying the current version and timestamp. Writes without `baseVersion` remain unconditional for scripts.
 - **SQLite schema** (`src/lib/data/local/db.ts`) mirrors the Postgres tables with foreign keys, cascades, indexes, and a uniqueness constraint on shares. The database is seeded once when `profiles` is empty.
 - **Postgres schema** (`supabase/migrations/202612290001_init.sql`) adds:
   - `updated_at` trigger on document updates.
@@ -87,6 +88,7 @@ UNIQUE(document_id, shared_with_user_id)
   - `handle_new_user` trigger to create a profile from `auth.users`.
   - `SECURITY DEFINER` helpers `is_document_owner`, `can_view_document`, `can_edit_document` to keep RLS non-recursive.
   - RLS policies on all four tables; `202612290002_storage.sql` creates the private `draftly-uploads` bucket with per-user-folder policies and a 2 MB / MIME allowlist.
+  - `202612290003_document_versions.sql` adds `version` with a positive check and the `bump_document_version` trigger (idempotent, so existing databases can apply it on its own and fresh ones get it after `001_init.sql`).
 - **Indexes:** `documents(owner_id, updated_at desc)` and `documents(updated_at desc)` for library queries; `document_shares(shared_with_user_id, document_id)` and `document_shares(document_id)` for access checks; `attachments(document_id)` for cleanup.
 
 ## 4. Authorization matrix
@@ -125,26 +127,34 @@ Every API error is returned as `{ error: { code, message, fieldErrors? } }` with
 - `getCurrentUser()` verifies the Supabase session, reads the profile row, and falls back to Auth metadata if the profile trigger has not run.
 - All repository and Storage calls use the user-scoped client. The service-role key is never imported into app code; it is used only by `scripts/seed-supabase.ts`.
 
-## 6. Autosave state machine
+## 6. Autosave and conflict-resolution state machine
 
-`src/hooks/use-document-autosave.ts` owns the editor's title and save lifecycle.
+`src/hooks/use-document-autosave.ts` owns the editor's title, save lifecycle, and concurrent-edit safety.
 
 ```
            edit (title/content)
   saved ─────────────────────────► unsaved
     ▲                                 │ 900 ms debounce (AUTOSAVE_DELAY_MS)
-    │                                 ▼
     │ server confirms        ┌──── saving ────┐
-    └────────────────────────│                 │ request fails
-                             │ edits arrived   ▼
-                             │ while in flight error ── Retry ──► saving
-                             ▼
-                         unsaved (reschedule 250 ms)
+    ├────────────────────────│                 │ request fails
+    │                        │ edits arrived   ▼
+    │                        │ while in flight error ── Retry ──► saving
+    │                        ▼
+    │                    unsaved (reschedule 250 ms)
+    │
+    │ 409 VERSION_CONFLICT  ┌──────────┐  Reload latest  ┌──────────┐
+    └───────────────────────│ conflict │────────────────►│ apply     │
+      (or poll sees a newer │ (draft   │  Keep my version │ server    │
+       version while local  │ kept, no │────────────────►│ snapshot  │
+       edits are pending)   │ autosave)│  rebased PATCH   └──────────┘
+                            └──────────┘
 ```
 
 Key behaviors:
-- **Only `Saved` after server confirmation.** `pendingRef` holds the last snapshot; `versionRef` increments on each edit. If a response comes back for an older version, the hook stays `unsaved` and schedules another save rather than clearing newer edits.
-- **Snapshot payload:** every save PATCHes both `title` and `content` with the current values, keeping the API simple.
+- **Only `Saved` after server confirmation.** `pendingRef` holds the last snapshot; `editVersionRef` increments on each edit. If a response comes back for an older edit, the hook stays `unsaved` and schedules another save rather than clearing newer edits.
+- **Snapshot payload with base version:** every save PATCHes `title`, `content`, and `baseVersion` (the last server version this editor loaded or confirmed). On success the base version advances to the returned `version`.
+- **Stale save (409 `VERSION_CONFLICT`):** the write was rejected, so nothing of the other person's work is lost. Pending local edits stay in memory, autosave stops, and the workspace shows a persistent `ConflictBanner` with two explicit choices: **Reload latest** (discard local draft, apply the server snapshot to title and Tiptap via `setContent(..., { emitUpdate: false })`) or **Keep my version** (re-GET the latest version, then PATCH the local draft with that `baseVersion` — a deliberate, versioned overwrite). Leaving the page is blocked until the conflict is resolved.
+- **Live notice:** while an editor is open, the hook checks for newer versions every 5 s (`LIVE_SYNC_INTERVAL_MS`) and immediately on window focus / tab becoming visible. It skips while hidden, saving, resolving, or already in conflict. If the server moved ahead and there are no pending local edits, the newer snapshot is adopted silently and a toast informs the user; if local edits are pending, the conflict state is raised instead. This is polling over the existing authenticated GET route, so it works identically in SQLite demo and Supabase mode with no extra service.
 - **Failure recovery:** the pending snapshot is kept, status becomes `error`, the message is shown next to a `Retry` button, and the hook never silently claims success.
 - **Navigation safety:**
   - In-app Back calls `flush()`, which cancels timers, waits for in-flight saves, and loops pending snapshots before routing. If saving fails, navigation is blocked with a toast so the user does not lose work.
@@ -200,7 +210,7 @@ POST /api/uploads (Node runtime, multipart FormData)
 | --- | --- | --- |
 | Dual repository with SQLite demo mode | Reviewable with zero cloud credentials while keeping real server persistence and the Supabase production path | Two adapters to keep in sync; SQLite path has no RLS, so service tests matter more |
 | Service-layer authorization + RLS | Same rules in both modes; defense in depth for Postgres | Some authorization logic is expressed twice (services and SQL policies) |
-| Full snapshot autosave, last-write-wins | Simple, robust for single-writer editing and easy to reason about | Concurrent edits overwrite each other; no realtime collaboration or conflict merge |
+| Full snapshot autosave with optimistic concurrency (`baseVersion` → `version`) + polling live notice | Prevents silent data loss when two people edit at once, works on both SQLite and Supabase with no extra service, and keeps the existing JSONB Tiptap storage | No CRDT/OT: overlapping edits are resolved manually via Reload latest / Keep my version rather than merged; live notice latency is up to ~5 s (or immediate on focus) and polls the full document; "Keep my version" deliberately overwrites the other editor's changes |
 | No route-level `loading.tsx` for `/documents/[id]` | Allows a real HTTP 404 before the response streams | Client-side navigation shows the previous page briefly while the RSC payload loads (fast locally) |
 | Markdown → Tiptap lexer, DOCX via Mammoth + parse5 | Preserves document structure instead of dumping plain text | Only a deliberate subset of Markdown/HTML is mapped; DOCX images are skipped |
 | Store original imports as attachments | Provenance and a real Storage path; deletion cleans up objects | No attachment browser UI yet |
@@ -208,18 +218,20 @@ POST /api/uploads (Node runtime, multipart FormData)
 
 ## 10. Verification strategy
 
-- **Unit/integration (Vitest, 20 tests):**
-  - `tests/autosave.test.tsx` — debounce, server-confirmed saved state, failure + retry recovery, flush-before-navigation, read-only viewers, title normalization.
+- **Unit/integration (Vitest, 27 tests across 5 files):**
+  - `tests/autosave.test.tsx` — debounce with `baseVersion`, server-confirmed saved state, failure + retry recovery, flush-before-navigation, read-only viewers, stale-save conflict handling (draft kept, no further autosave, flush refused), Keep my version rebasing, Reload latest, idle remote adoption with rebased next save, poll-raised conflict, and title normalization.
+  - `tests/concurrency.test.ts` — stale save rejected with `VersionConflictError` details while the first editor's content survives, version bumping for title-only/content-only/unconditional writes, versions in lists, and the legacy-database `version` column migration.
   - `tests/sharing-and-permissions.test.ts` — role boundaries, outsider 404s, invite/duplicate/self-invite rules, revoke + re-invite, delete rules, list visibility, rich-text save/reopen, and empty-document defaults.
   - `tests/imports.test.ts` — validation/title/sanitization, plain text, Markdown structure (including nested lists), HTML mapping, real DOCX and Markdown import through the import service, unreadable/empty rejection, and storage-failure rollback.
   - `tests/demo-token.test.ts` — token round trip, tampered/expired/wrong-secret rejection, and validation schemas for shares, logins, and document updates.
+- **HTTP concurrency checks:** 16 requests against the production server confirmed versioned create/save, 409 `VERSION_CONFLICT` with `currentVersion`/`updatedAt`, preserved first-writer content, retry with the fresh version, stale title-only rejection, invalid `baseVersion` validation (400), unconditional writes, 401 unauthenticated, 404 after share revocation, and versions in list responses.
 - **Static checks:** `tsc --noEmit`, ESLint (Next config), production `next build`.
 - **Browser smoke (Playwright/Chromium):** 45 checks across login, dashboard, create/edit/autosave/reload, share invite/duplicate/revoke, editor and viewer views, API 403 enforcement, Markdown import, unsupported file rejection, rename/delete, search/views, dark mode, mobile 390 px overflow, and 404. Screenshots in `docs/screenshots/` came from a clean seeded database.
 
 ## 11. If this continued
 
-1. Exercise the Supabase adapter against a live project, verify RLS with owner/editor/viewer/outsider JWTs, and test Storage upload/cleanup.
-2. Add optimistic concurrency (`version` or `updated_at` precondition) or move to a realtime collaborative model (Yjs/Liveblocks/Supabase Realtime) with presence.
+1. Automate the Supabase path (RLS matrix, Storage upload/cleanup, version trigger) in CI against a local stack or project branch.
+2. Move to a realtime collaborative model (Yjs/Liveblocks/Supabase Realtime broadcast) with presence and cursors so simultaneous edits merge instead of resolving through the conflict banner.
 3. Server-side search/pagination and document history/version snapshots.
 4. Realtime share updates so an open viewer/editor session reacts when access changes.
 5. E2E automation in CI (Playwright suite) plus component tests for dialogs and toolbar.

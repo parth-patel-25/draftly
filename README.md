@@ -62,7 +62,9 @@ To reset the local demo data, stop the server and delete `data/draftly.db*` and 
 ### Rich-text editor and autosave
 - Tiptap editor with headings 1–3, bold, italic, underline, bulleted/numbered lists, blockquotes, four alignments, undo/redo, and clear formatting.
 - Inline title editing, word count, owner/permission metadata, and a read-only presentation for viewers.
-- Debounced autosave (900 ms) with explicit `Saved`, `Saving…`, `Unsaved changes`, and `Couldn't save` + `Retry` states.
+- Debounced autosave (900 ms) with explicit `Saved`, `Saving…`, `Unsaved changes`, `Couldn't save` + `Retry`, and `Needs review` (conflict) states.
+- **Conflict-safe concurrent editing:** every save carries the document `baseVersion`; if someone else saved first the server rejects the stale write with `409 VERSION_CONFLICT` instead of overwriting. Local edits stay in memory and a conflict banner offers **Reload latest** (load the newer version) or **Keep my version** (explicitly overwrite with your draft).
+- **Live notice:** an open editor checks for newer versions every 5 seconds and on window focus. If you are idle it adopts the newer version automatically (with a toast); if you have unsaved edits it raises the conflict banner instead.
 - Failure recovery keeps pending edits; `flush()` saves before in-app back navigation; `beforeunload` guards tab close, and `pagehide`/`visibilitychange` send keepalive saves for normal-sized documents.
 - Unknown or inaccessible document IDs return a real HTTP 404 and the branded not-found page.
 
@@ -118,7 +120,10 @@ Draftly runs one application through two storage adapters. Keeping authorization
 
 The Supabase adapter, SQL migrations, Storage policies, and seed script are included for deployment:
 
-1. Create a Supabase project and run `supabase/migrations/202612290001_init.sql` followed by `202612290002_storage.sql` in the **SQL Editor** (or apply them with `supabase db push`).
+1. Create a Supabase project and run these migrations in order in the **SQL Editor** (or apply them with `supabase db push`):
+   - `supabase/migrations/202612290001_init.sql` — tables, RLS, triggers
+   - `supabase/migrations/202612290002_storage.sql` — private `draftly-uploads` bucket + policies
+   - `supabase/migrations/202612290003_document_versions.sql` — `version` column + trigger for conflict-safe saves (run this on existing projects too, then redeploy)
 2. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in `.env.local` (make sure `DRAFTLY_DEMO_MODE` is not set).
 3. Add `SUPABASE_SERVICE_ROLE_KEY` temporarily and run `npm run seed:supabase` to create the three Auth accounts (`parth@draftly.demo`, `alex@draftly.demo`, `maya@draftly.demo`; default password `draftly-demo-2026`) and the seeded documents/shares.
 4. Restart the app. Login now uses the Supabase Auth email/password form, data goes through Postgres with RLS, and original imports are stored in the private `draftly-uploads` bucket.
@@ -162,9 +167,10 @@ npm run build   # production build
 ```
 
 Latest local verification:
-- `npm run check`: passed — 4 test files, 20 tests (autosave state machine, sharing/permissions, import parsers, demo token signing).
+- `npm run check`: passed — 5 test files, 27 tests (autosave + conflict resolution, optimistic concurrency, sharing/permissions, import parsers, demo token signing).
 - `npm run build`: passed — all routes compiled with no build warnings.
-- Browser smoke run (Playwright + Chromium, 1440×900 and 390×844): 45/45 checks passed against the production build (`next start`) across login, dashboard, create/autosave/reload, sharing invite/duplicate/revoke, editor and viewer roles, 403 enforcement, Markdown import, unsupported file rejection, rename/delete, search/views, dark mode, mobile overflow, and 404.
+- Concurrency HTTP checks against the production server: 16/16 passed — versioned saves, stale-save `409 VERSION_CONFLICT` with `currentVersion`/`updatedAt`, first writer's content preserved, retry on the fresh version, invalid `baseVersion` rejected with `400`, conditional writes without `baseVersion`, and version visibility in lists.
+- Earlier browser smoke run (Playwright + Chromium, 1440×900 and 390×844): 45/45 checks passed against the production build (`next start`) across login, dashboard, create/autosave/reload, sharing invite/duplicate/revoke, editor and viewer roles, 403 enforcement, Markdown import, unsupported file rejection, rename/delete, search/views, dark mode, mobile overflow, and 404. That run predates the conflict-resolution UI, which is covered by the hook/unit tests and HTTP checks rather than a browser pass.
 
 ## Documentation
 
@@ -176,7 +182,8 @@ Latest local verification:
 
 ## Known limitations
 
-- Editing is single-writer in practice: there is no realtime co-editing, presence, cursor sharing, or live update when another user changes a document. Refetch/reload shows their changes. Saves are last-write-wins with no CRDT/OT conflict resolution.
+- Concurrent editing is conflict-safe but not CRDT/OT-based: there are no live cursors/presence and overlapping edits are not auto-merged. The second saver gets a conflict banner (Reload latest / Keep my version), and idle editors pick up newer versions via a 5-second poll or focus check rather than a push channel. "Keep my version" intentionally overwrites the other editor's saved changes.
+- The hosted Supabase project and the live Vercel deployment need `supabase/migrations/202612290003_document_versions.sql` applied and a redeploy for conflict-safe saving to work there (local demo mode works immediately).
 - The live deployment at https://draftly-eta-six.vercel.app/ runs Next.js on Vercel with hosted Supabase (Auth, Postgres, Storage). The local SQLite demo store is only for running without Supabase credentials. See [SUBMISSION.md](SUBMISSION.md) for the walkthrough-video status and remaining gaps.
 - Imported originals are stored and removed with their document, but there is no attachment browser UI. DOCX embedded images are skipped.
 - Demo mode is a review mechanism, not production authentication; never enable it in production without `DEMO_SESSION_SECRET`.

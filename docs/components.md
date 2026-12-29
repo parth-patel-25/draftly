@@ -28,11 +28,12 @@ Application components live under `src/components/` grouped by responsibility. G
 
 | Component | File | Responsibility |
 | --- | --- | --- |
-| `DocumentWorkspace` | `document-workspace.tsx` | Wires autosave to header/editor/share dialog; back navigation flushes first; blocks leaving on save failure |
-| `DocumentEditor` | `document-editor.tsx` | Metadata header, title textarea or static viewer title, view-only notice, editor surface, word count |
+| `DocumentWorkspace` | `document-workspace.tsx` | Wires autosave to header/editor/share dialog and renders `ConflictBanner`; toasts on remote sync/resolution; back navigation flushes first and blocks leaving on save failure or unresolved conflict |
+| `DocumentEditor` | `document-editor.tsx` | Metadata header, title textarea or static viewer title, view-only notice, editor surface, word count; applies `externalContent` revisions to Tiptap without emitting updates |
 | `EditorHeader` | `editor-header.tsx` | Sticky top bar: back, logo, save status, Share (owners), theme toggle, account menu |
 | `EditorToolbar` | `editor-toolbar.tsx` | Role `toolbar` with formatting buttons and block style select; requires a non-null editor instance |
-| `SaveStatus` | `save-status.tsx` | `role="status"` saved/saving/unsaved indicators and `role="alert"` error with Retry button |
+| `SaveStatus` | `save-status.tsx` | `role="status"` saved/saving/unsaved/"Needs review" indicators and `role="alert"` error with Retry button |
+| `ConflictBanner` | `conflict-banner.tsx` | Fixed bottom `role="alert"` banner shown when the server moved ahead of the editor: explains the conflict and offers Reload latest / Keep my version with per-action loading and error display |
 
 `EditorSurface` and `WordCount` are internal components in `document-editor.tsx`; `EditorSurface` owns the Tiptap `useEditor` instance and only mounts `EditorToolbar`/`WordCount` once it is ready.
 

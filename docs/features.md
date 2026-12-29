@@ -37,18 +37,21 @@ Implementation reference for every Draftly feature. For the "why" behind these d
 
 **Status:** Complete and browser-verified.
 
-## Autosave
+## Autosave and concurrent editing
 
-**Location:** `src/hooks/use-document-autosave.ts`, `src/components/editor/save-status.tsx`, `src/components/editor/document-workspace.tsx`
+**Location:** `src/hooks/use-document-autosave.ts`, `src/components/editor/save-status.tsx`, `src/components/editor/conflict-banner.tsx`, `src/components/editor/document-workspace.tsx`
 
 See [hooks.md](hooks.md#usedocumentautosave) for the full state machine.
 
-- 900 ms debounce; status states `saved`, `unsaved`, `saving`, `error` with retry.
+- 900 ms debounce; status states `saved`, `unsaved`, `saving`, `error` (with retry), and `conflict` ("Needs review").
+- Every save sends the document `baseVersion`. The server applies the write only when the stored `version` still matches (atomic conditional update + Postgres trigger); otherwise it returns `409 VERSION_CONFLICT` with the current version and timestamp instead of overwriting.
+- On conflict, local edits are kept in memory and autosave pauses; a persistent `ConflictBanner` offers **Reload latest** (discard local draft, load the newer version) or **Keep my version** (rebase and explicitly overwrite). Leaving the page is blocked until resolved.
+- While an editor is open, a 5-second poll plus focus/tab-visible checks notice newer server versions: when idle the newer version is applied automatically with a toast ("Updated with the latest changes from another collaborator"), and when local edits are pending the conflict banner is raised.
 - Edits made while a request is in flight remain pending and trigger a follow-up save.
-- Back navigation flushes first and blocks leaving if the save fails; tab close shows a browser warning; `pagehide`/`visibilitychange` use keepalive for payloads under 60k characters.
+- Back navigation flushes first and blocks leaving if the save fails or a conflict is unresolved; tab close shows a browser warning; `pagehide`/`visibilitychange` use keepalive for payloads under 60k characters.
 - Viewers never schedule or send saves.
 
-**Status:** Complete; covered by `tests/autosave.test.tsx` and the browser smoke run.
+**Status:** Complete; covered by `tests/autosave.test.tsx`, `tests/concurrency.test.ts`, and HTTP-level conflict checks.
 
 ## Sharing and permissions
 
