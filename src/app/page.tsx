@@ -1,3 +1,9 @@
-export default function HomePage() {
-  return <main>Draftly</main>
+import { redirect } from "next/navigation"
+
+import { getCurrentUser } from "@/lib/auth/session"
+import { ROUTES } from "@/lib/routes"
+
+export default async function HomePage() {
+  const user = await getCurrentUser()
+  redirect(user ? ROUTES.dashboard : ROUTES.login)
 }
