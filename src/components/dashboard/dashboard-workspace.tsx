@@ -55,7 +55,7 @@ export function DashboardWorkspace({
   })
 
   return (
-    <div className="flex min-h-dvh bg-background">
+    <div className="flex min-h-dvh flex-col bg-background lg:flex-row">
       <AppSidebar
         user={user}
         authMode={authMode}

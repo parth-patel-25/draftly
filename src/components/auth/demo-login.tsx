@@ -7,6 +7,7 @@ import { toast } from "sonner"
 import { UserAvatar } from "@/components/layout/user-avatar"
 import { Badge } from "@/components/ui/badge"
 import { API_ROUTES } from "@/lib/api/routes"
+import { DEMO_USERS } from "@/lib/constants"
 import { ROUTES } from "@/lib/routes"
 import type { Profile } from "@/types"
 
@@ -16,8 +17,16 @@ const ROLE_HINTS: Record<string, string> = {
   "maya@draftly.demo": "Teammate · no shared documents yet",
 }
 
+function demoPriority(email: string): number {
+  const index = DEMO_USERS.findIndex((account) => account.email === email)
+  return index === -1 ? DEMO_USERS.length : index
+}
+
 export function DemoLogin({ accounts }: { accounts: Profile[] }) {
   const [pendingId, setPendingId] = useState<string | null>(null)
+  const orderedAccounts = [...accounts].sort(
+    (a, b) => demoPriority(a.email) - demoPriority(b.email)
+  )
 
   async function continueAs(account: Profile) {
     if (pendingId) return
@@ -43,7 +52,7 @@ export function DemoLogin({ accounts }: { accounts: Profile[] }) {
 
   return (
     <div className="flex flex-col gap-3">
-      {accounts.map((account, index) => {
+      {orderedAccounts.map((account, index) => {
         const isPending = pendingId === account.id
         const isDisabled = pendingId !== null
         return (
