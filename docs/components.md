@@ -1,154 +1,76 @@
-# Components Documentation
+# Components
 
-This document provides detailed information about the component library.
+Application components live under `src/components/` grouped by responsibility. Generic primitives generated from shadcn/ui live in `src/components/ui/` and are built on Radix.
 
-## Table of Contents
+## Auth — `src/components/auth/`
 
-- [UI Components](#ui-components)
-- [Layout Components](#layout-components)
-- [Common Components](#common-components)
+| Component | File | Responsibility |
+| --- | --- | --- |
+| `DemoLogin` | `demo-login.tsx` | Passwordless seeded-account list with role hints, "Start here" badge on Parth, loading/error toast handling |
+| `LoginStage` | `login-stage.tsx` | Editorial dark stage panel on desktop (hidden on small screens) |
+| `SupabaseLoginForm` | `supabase-login-form.tsx` | Email/password form with Zod validation, inline errors, toast on invalid, server error display |
 
----
+## Dashboard — `src/components/dashboard/`
 
-## UI Components
+| Component | File | Responsibility |
+| --- | --- | --- |
+| `DashboardWorkspace` | `dashboard-workspace.tsx` | Page-level orchestration: documents query, create mutation, open dialog state, responsive shell |
+| `DashboardMain` | `dashboard-main.tsx` | Search, greeting, counts, spotlight, list/error/skeleton/empty selection, footer |
+| `DocumentList` / `DocumentListSkeleton` | `document-list.tsx` | Document rows, row action menu (open/rename/delete), empty and filtered-empty states |
+| `Spotlight` | `spotlight.tsx` | "Pick up where you left off" card with Continue writing link and decorative page preview |
+| `SearchBox` | `search-box.tsx` | Controlled search input with `/` shortcut, clear button, and shortcut hint |
+| `RenameDocumentDialog` | `rename-document-dialog.tsx` | Self-contained rename form (Zod + RHF), PATCH, cache invalidation, errors |
+| `DeleteDocumentDialog` | `delete-document-dialog.tsx` | Owner-only destructive confirmation, DELETE, cache invalidation |
+| `PermissionBadge` | `permission-badge.tsx` | Owner / Can edit / Can view pill |
+| `DocumentGlyph` | `document-glyph.tsx` | Letter-based document tile with owner/shared accent dot |
 
-**Location:** `src/shared/components/ui/`
+## Editor — `src/components/editor/`
 
-### Button
-**File:** `button.tsx`
+| Component | File | Responsibility |
+| --- | --- | --- |
+| `DocumentWorkspace` | `document-workspace.tsx` | Wires autosave to header/editor/share dialog; back navigation flushes first; blocks leaving on save failure |
+| `DocumentEditor` | `document-editor.tsx` | Metadata header, title textarea or static viewer title, view-only notice, editor surface, word count |
+| `EditorHeader` | `editor-header.tsx` | Sticky top bar: back, logo, save status, Share (owners), theme toggle, account menu |
+| `EditorToolbar` | `editor-toolbar.tsx` | Role `toolbar` with formatting buttons and block style select; requires a non-null editor instance |
+| `SaveStatus` | `save-status.tsx` | `role="status"` saved/saving/unsaved indicators and `role="alert"` error with Retry button |
 
-A versatile button component with multiple variants and sizes.
+`EditorSurface` and `WordCount` are internal components in `document-editor.tsx`; `EditorSurface` owns the Tiptap `useEditor` instance and only mounts `EditorToolbar`/`WordCount` once it is ready.
 
-```tsx
-import { Button } from "@shared/components/ui/button"
+## Sharing — `src/components/sharing/`
 
-// Variants
-<Button variant="default">Default</Button>
-<Button variant="destructive">Destructive</Button>
-<Button variant="outline">Outline</Button>
-<Button variant="secondary">Secondary</Button>
-<Button variant="ghost">Ghost</Button>
-<Button variant="link">Link</Button>
+| Component | File | Responsibility |
+| --- | --- | --- |
+| `ShareDialog` | `share-dialog.tsx` | Owner dialog: invite form (RHF + Zod), permission select, demo quick-add chips, error alert, shares query, collaborator list, opens revoke confirmation |
+| `CollaboratorList` | `collaborator-list.tsx` | Owner row + collaborator rows with permission badge and revoke button; loading skeleton and retry error states |
+| `RevokeShareDialog` | `revoke-share-dialog.tsx` | Nested alert dialog; DELETE share, invalidates shares query, success/error toast, closes on success |
 
-// Sizes
-<Button size="default">Default</Button>
-<Button size="sm">Small</Button>
-<Button size="lg">Large</Button>
-<Button size="icon">Icon</Button>
-```
+## Imports — `src/components/imports/`
 
-**Props:**
-| Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| variant | string | "default" | Button variant |
-| size | string | "default" | Button size |
-| asChild | boolean | false | Render as child element |
+| Component | File | Responsibility |
+| --- | --- | --- |
+| `UploadDialog` | `upload-dialog.tsx` | State machine (idle/uploading/error/success), client validation, XHR progress, cancel, retry, success redirect to editor |
+| `UploadDropzone` | `upload-dropzone.tsx` | Drag-over/drop and click-to-browse area with accepted types/size hint and keyboard support |
 
----
+## Layout — `src/components/layout/`
 
-### Card
-**File:** `card.tsx`
+| Component | File | Responsibility |
+| --- | --- | --- |
+| `AppSidebar` | `app-sidebar.tsx` | Desktop sidebar + mobile top bar and Sheet navigation; New document, views/counts, Upload, demo notice, user menu, theme toggle |
+| `Logo` / `LogoMark` | `logo.tsx` | Custom Draftly "D" mark and wordmark, optional link |
+| `UserMenu` | `user-menu.tsx` | Account dropdown with demo account switching, sign out, and role description |
+| `UserAvatar` | `user-avatar.tsx` | Initials avatar in brand-soft tone |
+| `ThemeToggle` | `theme-toggle.tsx` | Light/dark switch using `next-themes` |
 
-A card component for displaying content in a contained box.
+## App-level components
 
-```tsx
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@shared/components/ui/card"
+| Component | File | Responsibility |
+| --- | --- | --- |
+| `Providers` | `src/components/providers.tsx` | React Query client, theme provider, and Sonner toaster |
+| `GlobalError` | `src/app/error.tsx` | Client error boundary with retry |
+| `NotFound` | `src/app/not-found.tsx` | Branded 404 page |
 
-<Card>
-  <CardHeader>
-    <CardTitle>Title</CardTitle>
-    <CardDescription>Description</CardDescription>
-  </CardHeader>
-  <CardContent>
-    {/* Content */}
-  </CardContent>
-  <CardFooter>
-    {/* Footer */}
-  </CardFooter>
-</Card>
-```
+## UI primitives — `src/components/ui/`
 
----
+shadcn/ui components using the `radix-vega` style: `alert`, `alert-dialog`, `avatar`, `badge`, `button`, `card`, `dialog`, `dropdown-menu`, `empty`, `field`, `input`, `input-group`, `label`, `progress`, `scroll-area`, `select`, `separator`, `sheet`, `skeleton`, `sonner`, `textarea`, `toggle`, `toggle-group`, `tooltip`.
 
-### Input
-**File:** `input.tsx`
-
-A styled input component.
-
-```tsx
-import { Input } from "@shared/components/ui/input"
-
-<Input type="text" placeholder="Enter text..." />
-<Input type="email" placeholder="Email" />
-<Input type="password" placeholder="Password" />
-```
-
----
-
-### Label
-**File:** `label.tsx`
-
-A label component for form elements.
-
-```tsx
-import { Label } from "@shared/components/ui/label"
-
-<Label htmlFor="email">Email</Label>
-```
-
----
-
-## Layout Components
-
-**Location:** `src/shared/components/layout/`
-
-Coming soon...
-
----
-
-## Common Components
-
-**Location:** `src/shared/components/common/`
-
-Coming soon...
-
----
-
-## Creating New Components
-
-### Step 1: Create Component File
-```tsx
-// src/shared/components/ui/[component-name].tsx
-import * as React from "react"
-import { cn } from "@shared/lib/utils"
-
-interface ComponentProps {
-  // Define props
-}
-
-const Component = React.forwardRef<HTMLDivElement, ComponentProps>(
-  ({ className, ...props }, ref) => (
-    <div
-      ref={ref}
-      className={cn("base-styles", className)}
-      {...props}
-    />
-  )
-)
-Component.displayName = "Component"
-
-export { Component }
-```
-
-### Step 2: Update Documentation
-- Add component to this file
-- Document props and usage examples
-- Add to table of contents
-
----
-
-## Version History
-
-| Version | Date | Changes |
-|---------|------|---------|
-| 1.0.0 | 2026-07-27 | Initial release with Button, Card, Input, Label |
+Design tokens and utility classes (`.paper-wash`, `.scrollbar-subtle`, `.eyebrow`, `.tiptap` writing styles) live in `src/app/globals.css`.

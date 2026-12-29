@@ -1,123 +1,70 @@
-# Hooks Documentation
+# Hooks
 
-This document provides detailed information about custom hooks.
+Custom hooks live in `src/hooks/`.
 
-## Table of Contents
+## `useDocuments`
 
-- [Shared Hooks](#shared-hooks)
-- [Feature Hooks](#feature-hooks)
+**File:** `src/hooks/use-documents.ts`
 
----
+React Query wrapper for the signed-in user's accessible documents.
 
-## Shared Hooks
-
-**Location:** `src/shared/hooks/`
-
-### useApi
-**File:** `use-api.ts`
-
-A custom hook for data fetching with React Query.
-
-```tsx
-import { useApi } from "@shared/hooks/use-api"
-
-function UserProfile({ userId }: { userId: string }) {
-  const { data, isLoading, error } = useApi({
-    key: "user",
-    url: `/users/${userId}`,
-  })
-
-  if (isLoading) return <div>Loading...</div>
-  if (error) return <div>Error: {error.message}</div>
-
-  return <div>{data?.name}</div>
-}
+```ts
+const { data, isLoading, isError, refetch } = useDocuments()
 ```
 
-**Options:**
-| Option | Type | Description |
-|--------|------|-------------|
-| key | string | Query key for caching |
-| url | string | API endpoint |
-| enabled | boolean | Enable/disable query |
-| onSuccess | function | Callback on success |
-| onError | function | Callback on error |
+- Query key: `documentsQueryKey = ["documents"]`.
+- Fetches `GET /api/documents` via `apiRequest` and forwards the React Query `AbortSignal` so stale requests cancel on unmount.
+- Mutations update or invalidate this cache:
+  - Create inserts the returned document at the front of the cached list and navigates to the editor.
+  - Rename/delete invalidate the list.
+  - Autosave invalidates the list after each confirmed save so titles, excerpts, and ordering are fresh when returning to the dashboard.
 
----
+## `useDocumentAutosave`
 
-### useAppStore
-**File:** `stores/app.store.ts`
+**File:** `src/hooks/use-document-autosave.ts`
 
-Global application state management with Zustand.
+Owns the title value, save status, retry, and flush behavior for the editor.
 
-```tsx
-import { useAppStore } from "@shared/stores/app.store"
-
-function Sidebar() {
-  const { sidebarOpen, toggleSidebar } = useAppStore()
-
-  return (
-    <aside className={cn("sidebar", sidebarOpen && "open")}>
-      {/* Sidebar content */}
-    </aside>
-  )
-}
+```ts
+const autosave = useDocumentAutosave({
+  documentId,
+  initialTitle,
+  initialContent,
+  initialUpdatedAt,
+  canEdit,
+})
 ```
 
-**State:**
-| Property | Type | Description |
-|----------|------|-------------|
-| sidebarOpen | boolean | Sidebar visibility state |
-| toggleSidebar | function | Toggle sidebar |
-| setSidebarOpen | function | Set sidebar state |
+### Return value
 
----
+| Field | Type | Description |
+| --- | --- | --- |
+| `title` | `string` | Current title (raw while typing; normalized on blur/save) |
+| `onTitleChange` | `(value: string) => void` | Updates title, truncates to 160 chars, schedules a save |
+| `finalizeTitle` | `() => void` | Collapses whitespace and applies `Untitled document` fallback |
+| `status` | `"saved" \| "unsaved" \| "saving" \| "error"` | Drives `SaveStatus` |
+| `lastSavedAt` | `string` | ISO timestamp from the last confirmed server response (or initial load) |
+| `errorMessage` | `string \| null` | Human-readable failure message shown in the retry alert |
+| `markContentDirty` | `(content: JSONContent) => void` | Called by Tiptap `onUpdate` |
+| `retry` | `() => void` | Clears any timer and retries the pending snapshot immediately |
+| `flush` | `(options?: { keepalive?: boolean }) => Promise<boolean>` | Cancels the debounce timer, awaits in-flight saves, loops pending snapshots up to 5 attempts; returns whether everything is saved |
 
-## Feature Hooks
+Also exports `normalizeTitle(value)` and the `SaveStatus` type.
 
-### Auth Hooks
+### Behavior
 
-**Location:** `src/features/auth/hooks/`
+- **Debounce:** edits schedule a save after `AUTOSAVE_DELAY_MS` (900 ms).
+- **Version tracking:** `versionRef` increments on every edit. A response only clears the pending snapshot and reports `saved` if no newer edit arrived while the request was in flight; otherwise status returns to `unsaved` and schedules a follow-up save.
+- **Failure:** pending snapshot and title are kept; status becomes `error` with `errorMessage`; `retry()` sends it again. `flush()` returns `false` on failure so navigation can be blocked.
+- **Unload protection:** `beforeunload` prompts while pending or saving; `pagehide` and `visibilitychange` (hidden) call `flush({ keepalive: true })`. Keepalive is only used when the JSON payload is under 60,000 characters (browser limit is ~64 KB).
+- **Unmount:** clears the timer and performs a best-effort keepalive flush if edits are pending.
+- **Read-only:** when `canEdit` is false, all mutators and `flush` are no-ops that never call the API.
 
-Coming soon...
+Covered by `tests/autosave.test.tsx`.
 
-### Dashboard Hooks
+## Third-party hooks used
 
-**Location:** `src/features/dashboard/hooks/`
-
-Coming soon...
-
----
-
-## Creating New Hooks
-
-### Step 1: Create Hook File
-```tsx
-// src/shared/hooks/use-[hook-name].ts
-import { useState, useEffect } from "react"
-
-export function useHookName(param: string) {
-  const [state, setState] = useState(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState(null)
-
-  useEffect(() => {
-    // Hook logic
-  }, [param])
-
-  return { state, loading, error }
-}
-```
-
-### Step 2: Update Documentation
-- Add hook to this file
-- Document parameters and return values
-- Add usage examples
-
----
-
-## Version History
-
-| Version | Date | Changes |
-|---------|------|---------|
-| 1.0.0 | 2026-07-27 | Initial release with useApi, useAppStore |
+- `useEditor`, `useEditorState` (`@tiptap/react`) in `document-editor.tsx` and `editor-toolbar.tsx`. Toolbar/word count are rendered in child components only after the editor instance exists.
+- `useQuery`, `useMutation`, `useQueryClient` (`@tanstack/react-query`) for server data and cache invalidation.
+- `useForm` + `zodResolver` (`react-hook-form`) in share, rename, and Supabase login forms.
+- `useTheme` (`next-themes`) in the theme toggle.

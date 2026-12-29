@@ -1,124 +1,184 @@
-# base-ai-native-folder-structure
+# Draftly
 
-A **rules-and-skills library for AI coding agents** — not an application. It contains no source code, no build step, and no dependencies. It exists so an AI agent working in a new React or React Native project starts with the architecture, conventions, and performance standards already decided, instead of re-deriving them from scratch on every prompt.
+**A quiet, AI-native document workspace for turning rough thoughts into shared plans.**
 
----
+Draftly is a full-stack [Next.js](https://nextjs.org) application built for the Ajaia LLC hiring assessment. It pairs a focused rich-text editor and calm editorial interface with real server-side persistence, file import, role-based sharing, and server-enforced permissions.
 
-## What this is
+![Draftly dashboard](docs/screenshots/dashboard.png)
 
-A `.agents/` folder plus the supporting files a coding agent needs to work inside a project without being re-briefed every session.
+## Quick start
 
-| Path | What it holds |
-|---|---|
-| `.agents/rules/` | 12 always-loaded rule files. Hard constraints an agent must follow (file size, validation, routing, imports, logging, commits). |
-| `.agents/skills/` | 18 on-demand skills. Deep, task-specific playbooks the agent loads only when the task matches (React Native performance, Tailwind patterns, migration, testing). |
-| `AGENTS.md` | The core coding standard: project structure, component ownership rules, state management, API rules, CSS units, commit format, documentation-first workflow. |
-| `docs/` | Documentation templates (`features.md`, `components.md`, `hooks.md`, `api.md`) that pair with the documentation-first rule. |
-| `opencode.json` | Wires `AGENTS.md` as instructions and points the agent at `.agents/rules` and `.agents/skills`. |
-
-**The distinction that matters:** rules are unconditional and always in context; skills are large and loaded on demand. Keeping them separate is what makes the always-loaded context small.
-
----
-
-## Why it exists
-
-**The problem.** Every new project starts at zero. Folder layout, where validation schemas live, whether logs go through a logger, how big a file is allowed to get, what a commit message looks like — all of these get decided implicitly, differently, per session, and often by whichever pattern the model happened to produce. Six months in, the codebase has three competing import styles, a `console.log` in a service, an 800-line component, and commit messages that say `fix stuff`.
-
-**The problem with fixing it per prompt.** You can paste rules into a conversation, but a conversation is not durable. Rules restated in chat get partially followed, drift over long sessions, and vanish when the context is compacted. There is no enforcement point.
-
-**The solution.** Encode the standards once, in files the agent always reads, and let the folder structure itself carry the intent. `features/[feature]/validations/` exists because a rule says validation schemas live there. `shared/lib/logger` exists because a rule forbids direct `console` usage. Structure and rules reinforce each other instead of being documentation nobody consults.
-
-**The intended outcome.** An agent's first action in a fresh project is already correct: it reads the rules, follows the folder structure, and the output is reviewable. Human reviewers stop repeating the same structural feedback and start reviewing actual product decisions.
-
----
-
-## How to use it
-
-### 1. Copy the rules into your project
+**Prerequisites:** Node.js 22.5+ (tested on Node 26.7.0; `node:sqlite` is required for the local demo adapter) and npm.
 
 ```bash
-cp -r /path/to/base-ai-native-folder-structure/.agents ~/Projects/my-app/
-cp /path/to/base-ai-native-folder-structure/AGENTS.md ~/Projects/my-app/
-cp -r /path/to/base-ai-native-folder-structure/docs ~/Projects/my-app/
+npm install
+cp .env.example .env.local
+npm run dev
 ```
 
-### 2. Wire up the agent config
+Open [http://localhost:3000](http://localhost:3000). No external services are required for local review: without Supabase credentials, Draftly runs in **demo mode**, creates `data/draftly.db` on first request, and seeds three accounts plus six sample documents.
 
-Add or update `opencode.json` in your project:
+### Demo accounts
 
-```json
-{
-  "$schema": "https://opencode.ai/config.json",
-  "instructions": ["AGENTS.md"],
-  "skills": { "paths": [".agents/skills"] },
-  "rules": { "paths": [".agents/rules"] }
-}
+| Account | Name | Role in seeded workspace |
+| --- | --- | --- |
+| `parth@draftly.demo` | Parth Patel | Primary account — owns four documents and shares them |
+| `alex@draftly.demo` | Alex Rivera | Collaborator — editor on one document, viewer on another, owns two |
+| `maya@draftly.demo` | Maya Chen | Teammate — no shared documents yet (useful for invite/revoke tests) |
+
+Demo sign-in is passwordless by design so a reviewer can switch accounts and test both sides of a share in seconds. Use the account menu in the sidebar (or editor header) to switch. In Supabase mode the same accounts use `DRAFTLY_DEMO_PASSWORD` (default `draftly-demo-2026`).
+
+### Useful commands
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start the development server on port 3000 |
+| `npm run build && npm run start` | Production build and server (set `DEMO_SESSION_SECRET` in demo mode) |
+| `npm run check` | TypeScript, ESLint, and Vitest in one pass |
+| `npm run test` | Vitest suite (20 tests across 4 files) |
+| `npm run seed:supabase` | Create demo Auth users and seed documents/shares in Supabase |
+
+`npm run start` runs with `NODE_ENV=production`, where demo-mode sign-in requires `DEMO_SESSION_SECRET` in `.env.local` (generate one with `openssl rand -base64 32`); without it, use `npm run dev` or configure Supabase.
+
+To reset the local demo data, stop the server and delete `data/draftly.db*` and `data/uploads/`; the seed runs again on the next request.
+
+## What is implemented
+
+### Authentication and workspace access
+- Server-rendered session checks on every page and API route.
+- **Demo mode:** signed, HTTP-only HMAC session cookie over three seeded accounts (`DEMO_SESSION_SECRET` is mandatory when `NODE_ENV=production`).
+- **Supabase mode:** email/password sign-in through `@supabase/ssr`; activates automatically when `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are set (or force demo mode with `DRAFTLY_DEMO_MODE=true`).
+- Clean login stage with automatic light/dark theme support and server redirects from protected routes.
+
+### Dashboard and library
+- Greeting, document counts, search (`/` shortcut), all/shared/recent views, spotlight for the most recent document, and a responsive document list.
+- Create, rename, and delete documents with validation, inline errors, and toast feedback.
+- Optimistic-feeling React Query cache updates and focused loading/error/empty states.
+- Desktop sidebar and mobile navigation sheet that adapt down to 390 px without horizontal overflow.
+
+### Rich-text editor and autosave
+- Tiptap editor with headings 1–3, bold, italic, underline, bulleted/numbered lists, blockquotes, four alignments, undo/redo, and clear formatting.
+- Inline title editing, word count, owner/permission metadata, and a read-only presentation for viewers.
+- Debounced autosave (900 ms) with explicit `Saved`, `Saving…`, `Unsaved changes`, and `Couldn't save` + `Retry` states.
+- Failure recovery keeps pending edits; `flush()` saves before in-app back navigation; `beforeunload` guards tab close, and `pagehide`/`visibilitychange` send keepalive saves for normal-sized documents.
+- Unknown or inaccessible document IDs return a real HTTP 404 and the branded not-found page.
+
+### Sharing and permissions
+- Owner-only share dialog to invite by email as **Can view** or **Can edit**, with inline validation, duplicate-invite handling, demo quick-add chips, collaborator list, and two-step revoke confirmation.
+- Authorization is enforced in the service layer on the server for every read, write, delete, and share change — not just hidden in the UI. Viewers get `403` on updates and non-owners get `403` on share management.
+- Supabase migrations add defense-in-depth Row Level Security policies and immutable-ownership triggers.
+- Both collaborators and owners see the right UI: editors get the toolbar but no Share button; viewers get a read-only notice and no formatting toolbar.
+
+### File import
+- Import `.txt`, `.md`, and `.docx` files up to 2 MB via the Upload dialog or drag and drop.
+- Client-side validation with XHR upload progress, cancel, retry, and server-side re-validation.
+- Markdown supports headings, paragraphs, emphasis, lists, blockquotes, code blocks, inline code, links, and horizontal rules; `.txt` preserves paragraphs and line breaks; `.docx` converts through Mammoth with headings, lists, quotes, emphasis, and links intact (embedded images are skipped deliberately).
+- Imports create a normal editable document, store the original file as an attachment, and roll back cleanly if storage fails.
+- Browser validation is convenience only: extension, size, UTF-8 decoding, DOCX readability, empty-content, and Tiptap content-size checks all run again on the server.
+
+### Craft, accessibility, and design
+- Warm ivory paper, deep warm ink, a restrained terracotta brand accent, Instrument Serif display type, Geist UI type, and custom CSS-variable tokens for light and dark themes — no default purple gradients or emoji icons.
+- Accessible names on icon buttons, focus-visible rings, keyboard-operable menus/dialogs, `aria-pressed` toolbar state, `role="status"` save status, and semantic landmarks.
+- Loading skeletons, form error messaging with `aria-invalid`, and a custom 404 and error boundary.
+
+## Screenshots
+
+| Login | Editor |
+| --- | --- |
+| ![Login](docs/screenshots/login.png) | ![Editor](docs/screenshots/editor.png) |
+
+| Sharing dialog | Dark dashboard |
+| --- | --- |
+| ![Sharing dialog](docs/screenshots/sharing.png) | ![Dark dashboard](docs/screenshots/dashboard-dark.png) |
+
+| Editor in dark mode | Mobile dashboard |
+| --- | --- |
+| ![Dark editor](docs/screenshots/editor-dark.png) | ![Mobile dashboard](docs/screenshots/dashboard-mobile.png) |
+
+## Architecture at a glance
+
+```
+Next.js App Router pages + client components
+        │  React Query, fetch helpers, Tiptap
+        ▼
+Route Handlers (/api/documents, /api/uploads, /api/auth/*)
+        │  Zod validation ─► service layer (authorization decisions)
+        ▼
+DraftlyRepository interface
+        ├── LocalRepository  → node:sqlite (demo mode, file or :memory:)
+        └── SupabaseRepository → Postgres + RLS with the user's session
 ```
 
-If your project uses a different agent tool, the same three pieces apply: `AGENTS.md` as always-loaded instructions, `.agents/rules/` as a rules directory, `.agents/skills/` as a skills directory.
+Draftly runs one application through two storage adapters. Keeping authorization in the service layer means the demo SQLite adapter and the Supabase adapter apply the same rules, while RLS adds a second boundary in production. Read [ARCHITECTURE.md](ARCHITECTURE.md) for the data model, authorization matrix, autosave state machine, import pipeline, and trade-offs.
 
-### 3. Keep the structure, drop what you don't need
+## Supabase mode
 
-Not every rule applies to every project. A React Native app has no API route layer; a landing page has no state stores. Prune the rules and skills that don't apply rather than letting the agent reason about irrelevant constraints — unused instructions still consume context.
+The Supabase adapter, SQL migrations, Storage policies, and seed script are included for deployment:
 
-### 4. Extend, don't override
+1. Create a Supabase project and run `supabase/migrations/202612290001_init.sql` followed by `202612290002_storage.sql` in the **SQL Editor** (or apply them with `supabase db push`).
+2. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in `.env.local` (make sure `DRAFTLY_DEMO_MODE` is not set).
+3. Add `SUPABASE_SERVICE_ROLE_KEY` temporarily and run `npm run seed:supabase` to create the three Auth accounts (`parth@draftly.demo`, `alex@draftly.demo`, `maya@draftly.demo`; default password `draftly-demo-2026`) and the seeded documents/shares.
+4. Restart the app. Login now uses the Supabase Auth email/password form, data goes through Postgres with RLS, and original imports are stored in the private `draftly-uploads` bucket.
 
-When a project needs a rule this library doesn't have, add it as a new file in `.agents/rules/`. Keep each rule focused on one enforcement point with a `description` and `globs` frontmatter so the agent knows when it applies.
+See [supabase/README.md](supabase/README.md) for the detailed steps. **Verification status:** the Supabase path (migrations, Storage policies, seed script, email/password Auth, and RLS-backed reads/writes) has been verified against a hosted Supabase project; the local SQLite demo path is also verified end to end. An optional Supabase CLI local config (`supabase/config.jsonc`) is included, but `npx supabase start` needs Docker socket access. See [SUBMISSION.md](SUBMISSION.md) for the status of every deliverable.
 
----
+## Project structure
 
-## What's inside
+```
+src/
+├── app/
+│   ├── (auth)/login/            Login page (demo switcher or Supabase form)
+│   ├── (dashboard)/dashboard/   Library page + loading skeleton
+│   ├── (dashboard)/documents/[id]/ Editor page (server-loaded, 404-aware)
+│   ├── api/                     Auth, documents, shares, uploads route handlers
+│   ├── error.tsx, not-found.tsx Global error and 404 boundaries
+│   └── globals.css              Design tokens, theme, editor surface
+├── components/
+│   ├── auth/ dashboard/ editor/ imports/ sharing/ layout/ ui/
+├── hooks/                       use-documents, use-document-autosave
+├── lib/
+│   ├── api/                     fetch client, guards, error envelope, route table
+│   ├── auth/                    demo token signing + session helpers
+│   ├── data/                    repository interface + local/Supabase adapters
+│   ├── documents/ sharing/      domain services, authorization, builders
+│   ├── imports/                 validation + txt/md/docx → Tiptap parsers
+│   ├── uploads/                 local/Supabase Storage persistence
+│   └── validations/             Zod schemas
+├── types/                       shared domain and API types
+tests/                           Vitest suites + DOCX fixture builder
+supabase/migrations/             SQL schema, RLS, triggers, storage policies
+scripts/seed-supabase.ts         Auth + data seed for Supabase
+docs/                            Feature, component, hook, and API references
+```
 
-### Rules — `.agents/rules/` (12, always in context)
+## Testing and verification
 
-| Rule | Enforces |
-|---|---|
-| `file-size-architecture.md` | 200-line max per file, feature-based folder architecture |
-| `component-structure.md` | Consistent component file naming and internal ordering |
-| `form-validation.md` | zod schema for every input, context-aware rules, feature `validations/` folder, error toasts |
-| `api-routes.md` | Centralized route constants, never hardcoded endpoint strings |
-| `centralized-routing.md` | Single `ROUTES` constant for all UI navigation |
-| `import-path-aliases.md` | Path aliases (`@shared/`, `@features/`, `@core/`) and import order |
-| `logger-usage.md` | Logger utility only, never direct `console` |
-| `tanstack-virtual.md` | Virtualized rendering for lists of 50+ items, never raw `.map()` |
-| `responsive-units.md` | `rem`/`%`/viewport units and Tailwind spacing, never hard-coded px |
-| `assets-folder-pattern.md` | Standard media folder structure for images, icons, audio, video, fonts |
-| `documentation-first.md` | Docs updated before implementation |
-| `commit-format.md` | Icon-prefixed, one-line, imperative commit messages |
+```bash
+npm run check   # tsc --noEmit && eslint . && vitest run
+npm run build   # production build
+```
 
-### Skills — `.agents/skills/` (18, loaded on demand)
+Latest local verification:
+- `npm run check`: passed — 4 test files, 20 tests (autosave state machine, sharing/permissions, import parsers, demo token signing).
+- `npm run build`: passed — all routes compiled with no build warnings.
+- Browser smoke run (Playwright + Chromium, 1440×900 and 390×844): 45/45 checks passed against the production build (`next start`) across login, dashboard, create/autosave/reload, sharing invite/duplicate/revoke, editor and viewer roles, 403 enforcement, Markdown import, unsupported file rejection, rename/delete, search/views, dark mode, mobile overflow, and 404.
 
-**React Native**
+## Documentation
 
-| Skill | Use it for |
-|---|---|
-| `react-native-best-practices` | FPS, TTI, bundle size, memory leaks, re-renders, animation performance |
-| `react-native-tv-best-practices` | D-pad/focus navigation, 10-foot UI, TV playback/DRM, low-memory targets |
-| `react-navigation` | Stack/tab/drawer patterns, headers, bottom sheets, safe areas and insets |
-| `react-testing` | React Testing Library, Vitest/Jest, MSW mocking, axe assertions, test boundary decisions |
-| `upgrading-react-native` | rn-diff-purge version upgrades, native config migration, Expo SDK bumps |
-| `assess-react-native-migration` | Deciding brownfield vs greenfield, trial scoping, ROI baseline |
-| `react-native-brownfield-migration` | Incremental RN/Expo integration into native iOS and Android hosts |
-| `create-react-native-library` | Scaffolding standalone libraries and native modules/views |
-| `github-actions` | CI builds for iOS simulators and Android emulators, artifact retrieval |
+- [ARCHITECTURE.md](ARCHITECTURE.md) — system design, data model, auth model, autosave, imports, trade-offs.
+- [AI_WORKFLOW.md](AI_WORKFLOW.md) — how AI assistance was directed, verified, and bounded.
+- [SUBMISSION.md](SUBMISSION.md) — deliverable status, what is verified vs. pending, known limitations.
+- [WALKTHROUGH_URL.txt](WALKTHROUGH_URL.txt) — walkthrough status and a short manual tour script.
+- [docs/features.md](docs/features.md), [docs/components.md](docs/components.md), [docs/hooks.md](docs/hooks.md), [docs/api.md](docs/api.md) — implementation references.
 
-**React web**
+## Known limitations
 
-| Skill | Use it for |
-|---|---|
-| `vercel-react-best-practices` | React/Next.js performance: components, data fetching, bundle optimization |
-| `vercel-react-view-transitions` | Native-feeling page transitions via the View Transition API |
-| `building-components` | Composable, accessible component APIs, design tokens, npm publishing |
-| `centralized-route-management` | Central `ROUTES` constant for react-router and Next.js App Router |
-| `shadcn` | Adding, composing, debugging, and restyling shadcn/ui components |
-| `framer-motion-animator` | Page transitions, gestures, scroll effects, orchestrated sequences |
-| `tailwind-css-patterns` | Core utility-first styling, responsive layout, design systems |
-| `tailwindcss-advanced-layouts` | CSS Grid and Flexbox patterns beyond the basics |
-| `tailwindcss-animations` | Transitions and custom keyframes |
-| `tailwindcss-mobile-first` | Mobile-first responsive patterns with Tailwind v4 |
+- Editing is single-writer in practice: there is no realtime co-editing, presence, cursor sharing, or live update when another user changes a document. Refetch/reload shows their changes. Saves are last-write-wins with no CRDT/OT conflict resolution.
+- No hosted deployment is included (no deployment credentials were available). Supabase mode has been verified against a hosted Supabase project locally; see [SUBMISSION.md](SUBMISSION.md) for the exact deployment and walkthrough status.
+- Imported originals are stored and removed with their document, but there is no attachment browser UI. DOCX embedded images are skipped.
+- Demo mode is a review mechanism, not production authentication; never enable it in production without `DEMO_SESSION_SECRET`.
+- Document search is client-side over the signed-in user's accessible documents; there is no pagination yet.
 
----
+## License
 
-## The documentation-first workflow
-
-`AGENTS.md` and `.agents/rules/documentation-first.md` require the same ordering: update `docs/`, then implement, then update tests. A new feature touches the matching template in `docs/` before the first line of code. This is the rule that keeps the rest of the library honest — conventions only survive if the documentation reflects them.
+Private assessment project — not licensed for redistribution.

@@ -1,165 +1,90 @@
-# Features Documentation
+# Features
 
-This document provides detailed information about each feature in the application.
-
-## Table of Contents
-
-- [Authentication](#authentication)
-- [Dashboard](#dashboard)
-- [Home](#home)
-
----
+Implementation reference for every Draftly feature. For the "why" behind these decisions, see [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 ## Authentication
 
-**Location:** `src/features/auth/`
+**Location:** `src/app/(auth)/login/`, `src/components/auth/`, `src/lib/auth/`, `src/app/api/auth/`
 
-### Description
-Handles user authentication including login, registration, and session management.
+- **Demo mode:** passwordless account switcher over the three seeded profiles. `POST /api/auth/demo` sets a signed, HTTP-only cookie (`draftly_demo_session`, 7-day TTL). `POST /api/auth/logout` clears it.
+- **Supabase mode:** email/password form posts to `POST /api/auth/login`; sessions are managed by `@supabase/ssr`.
+- `requireUser()` in Server Components redirects to `/login`; `requireApiUser()` returns `401` for API routes.
+- Already-signed-in visitors on `/login` are redirected to `/dashboard`.
 
-### Components
-- `Auth` - Main authentication page with login form
+**Status:** Demo mode complete and browser-verified; Supabase mode verified against a hosted Supabase project (migrations, seed script, email/password sign-in, and RLS-backed reads/writes).
 
-### Hooks
-- `useAuth` - Custom hook for authentication state and methods
+## Dashboard / library
 
-### Services
-- `auth.service.ts` - API calls for authentication
+**Location:** `src/app/(dashboard)/dashboard/`, `src/components/dashboard/`, `src/components/layout/`, `src/hooks/use-documents.ts`
 
-### Types
-- `auth.types.ts` - TypeScript types for auth data
+- Server page resolves the user, active view (`all`, `shared`, `recent`), auth mode, and demo profiles.
+- `DashboardWorkspace` owns React Query data, create mutation, and which dialog is open (upload, rename, delete).
+- `DashboardMain` handles search (`/` shortcut), greeting, spotlight for the latest document, counts, footer, loading skeleton, error retry, and empty states.
+- Row actions: open, Rename, Delete (owner only). Shared-with-me rows show their owner and role badge.
+- Responsive shell: sidebar at `lg+`, top bar + slide-in navigation sheet below `lg`.
 
-### Implementation Status
-- [x] Login form UI
-- [ ] Registration form
-- [ ] Password reset
-- [ ] Email verification
-- [ ] Social login
+**Status:** Complete and browser-verified.
 
----
+## Rich-text editor
 
-## Dashboard
+**Location:** `src/app/(dashboard)/documents/[id]/page.tsx`, `src/components/editor/`
 
-**Location:** `src/features/dashboard/`
+- Tiptap 3 with `StarterKit` (headings 1–3, lists, blockquote, code, links, bold/italic/strike) plus `TextAlign` and `Placeholder`.
+- Formatting toolbar: undo, redo, text style select (Paragraph/H1/H2/H3), bold, italic, underline, bulleted list, numbered list, quote, align left/center/right/justify, clear formatting. Buttons expose `aria-pressed` and keep editor focus on mouse down.
+- Inline title `<textarea>` with Enter-to-commit, 160-character limit, and fallback to `Untitled document`.
+- Word count, ownership/permission metadata, and read-only notice + static title for viewers.
+- Unknown or inaccessible IDs call `notFound()` and return HTTP 404.
 
-### Description
-Main dashboard view with statistics, charts, and user data.
+**Status:** Complete and browser-verified.
 
-### Components
-- `Dashboard` - Main dashboard layout with stats cards
+## Autosave
 
-### Hooks
-- `useDashboard` - Custom hook for dashboard data
+**Location:** `src/hooks/use-document-autosave.ts`, `src/components/editor/save-status.tsx`, `src/components/editor/document-workspace.tsx`
 
-### Services
-- `dashboard.service.ts` - API calls for dashboard data
+See [hooks.md](hooks.md#usedocumentautosave) for the full state machine.
 
-### Types
-- `dashboard.types.ts` - TypeScript types for dashboard data
+- 900 ms debounce; status states `saved`, `unsaved`, `saving`, `error` with retry.
+- Edits made while a request is in flight remain pending and trigger a follow-up save.
+- Back navigation flushes first and blocks leaving if the save fails; tab close shows a browser warning; `pagehide`/`visibilitychange` use keepalive for payloads under 60k characters.
+- Viewers never schedule or send saves.
 
-### Implementation Status
-- [x] Stats cards UI
-- [ ] Charts and graphs
-- [ ] Data tables
-- [ ] Real-time updates
-- [ ] Export functionality
+**Status:** Complete; covered by `tests/autosave.test.tsx` and the browser smoke run.
 
----
+## Sharing and permissions
 
-## Home
+**Location:** `src/components/sharing/`, `src/lib/sharing/service.ts`, `src/app/api/documents/[id]/shares/`
 
-**Location:** `src/features/home/`
+- Owner-only share dialog: invite by email as Can view or Can edit, inline Zod validation with error toast, duplicate invite message, demo quick-add chips, collaborator list with loading/error/retry states, revoke confirmation.
+- Server rules: owner manages shares; editors and viewers get `403`; outsiders get `404` for document reads; self-invite `400`; duplicate `409`; unknown email `404`; share must belong to the document being revoked.
+- Supabase RLS mirrors these rules, with an immutable-owner trigger.
 
-### Description
-Landing page and home view for the application.
+**Status:** Complete; covered by `tests/sharing-and-permissions.test.ts` and browser smoke checks.
 
-### Components
-- `Home` - Main home page with feature cards
+## File import
 
-### Hooks
-- None
+**Location:** `src/components/imports/`, `src/lib/imports/`, `src/app/api/uploads/route.ts`, `src/lib/uploads/storage.ts`
 
-### Services
-- None
+- Supported types: `.txt`, `.md`, `.docx` up to 2 MB.
+- Drag/drop or file picker; client-side validation for fast feedback; XHR upload progress, cancel, retry on error; navigates to the new document on success.
+- Server pipeline: re-validate → parse to Tiptap JSON → reject empty/unreadable → validate content envelope/size → create document → store original file in local `data/uploads/` or Supabase Storage → insert attachment row. Failures roll back the document and stored object.
+- Markdown converter supports headings, paragraphs, marks, lists, blockquotes, code blocks, links (http/https/mailto/# only), and horizontal rules. DOCX conversion skips embedded images by design.
 
-### Types
-- None
+**Status:** Complete; covered by `tests/imports.test.ts` (including a real OOXML fixture) and browser smoke checks.
 
-### Implementation Status
-- [x] Hero section
-- [x] Feature cards
-- [ ] Pricing section
-- [ ] Testimonials
-- [ ] Contact form
+## Theme and design system
 
----
+**Location:** `src/app/globals.css`, `src/components/layout/theme-toggle.tsx`, `src/components/providers.tsx`
 
-## Adding New Features
+- Centralized OKLCH CSS variables for warm paper, ink, brand terracotta, sidebar, borders, and destructive states in light and dark themes.
+- `next-themes` toggles the `.dark` class; Sonner toasts and shadcn/ui primitives read the same tokens.
+- Instrument Serif for display headings and Geist for UI/body, loaded locally via `@fontsource` / `geist`.
+- `.paper-wash` decorative background and `.scrollbar-subtle` utility for editor/dialog polish.
 
-### Step 1: Create Feature Directory
-```bash
-mkdir -p src/features/[feature-name]/{components,hooks,services,types}
-```
+**Status:** Complete; light/dark and mobile screenshots in `docs/screenshots/`.
 
-### Step 2: Create Feature Entry Point
-```tsx
-// src/features/[feature-name]/index.tsx
-export default function FeatureName() {
-  return <div>Feature Name</div>
-}
-```
+## Error and loading states
 
-### Step 3: Add Route
-```tsx
-// src/core/routing/index.tsx
-const FeatureName = lazy(() => import("@/features/[feature-name]"))
-
-// Add route
-{
-  path: "/feature-name",
-  element: (
-    <LazyRoute>
-      <FeatureName />
-    </LazyRoute>
-  ),
-}
-```
-
-### Step 4: Update Documentation
-- Update this file with new feature details
-- Add implementation status
-- Document components, hooks, and services
-
----
-
-## Feature Template
-
-```typescript
-// features/[name]/services/[name].service.ts
-import { apiClient } from "@shared/lib/api-client"
-import { createLogger } from "@shared/lib/logger"
-
-const logger = createLogger("[Name]")
-
-export const [name]Service = {
-  getList: async () => {
-    logger.info("Fetching [name] list")
-    const response = await apiClient.get("/[name]")
-    return response.data
-  },
-
-  getById: async (id: string) => {
-    logger.info("Fetching [name] by id", { id })
-    const response = await apiClient.get(`/[name}/${id}`)
-    return response.data
-  },
-}
-```
-
----
-
-## Version History
-
-| Version | Date | Changes |
-|---------|------|---------|
-| 1.0.0 | 2026-07-27 | Initial release with auth, dashboard, home features |
+- `src/app/not-found.tsx` — branded 404 with a route back to the library.
+- `src/app/error.tsx` — client error boundary with retry.
+- `src/app/(dashboard)/dashboard/loading.tsx` — dashboard skeleton while the route resolves.
+- Document page deliberately has no route-level `loading.tsx` so missing documents return a real 404 before streaming starts.

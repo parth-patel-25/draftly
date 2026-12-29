@@ -1,242 +1,74 @@
-# API Documentation
+# API Reference
 
-> Normative backend contract: [.agents/rules/rest-api-design.md](../.agents/rules/rest-api-design.md)
-> (resources, HTTP semantics, errors, schemas, pagination, authZ, idempotency, versioning, rate limits, observability).
-> Frontend integration below MUST stay consistent with that rule.
+All routes live under `src/app/api/` and are centralized in `src/lib/api/routes.ts`. Every response uses one envelope:
 
-This document provides detailed information about API integration.
+```jsonc
+// Success
+{ "data": <payload> }
 
-## Table of Contents
-
-- [API Routes](#api-routes)
-- [API Client](#api-client)
-- [Creating Services](#creating-services)
-- [Error Handling](#error-handling)
-- [Authentication](#authentication)
-
----
-
-## API Routes
-
-**Location:** `src/shared/api/index.ts`
-
-All API routes are centralized in a single file for better maintainability.
-
-### Route Structure
-```typescript
-export const API_ROUTES = {
-  AUTH: {
-    LOGIN: "/auth/login",
-    REGISTER: "/auth/register",
-    LOGOUT: "/auth/logout",
-    ME: "/auth/me",
-  },
-  USERS: {
-    BASE: "/users",
-    BY_ID: (id: string) => `/users/${id}`,
-  },
-  POSTS: {
-    BASE: "/posts",
-    BY_ID: (id: string) => `/posts/${id}`,
-    COMMENTS: (id: string) => `/posts/${id}/comments`,
-  },
-  // ... more routes
-} as const
+// Error
+{ "error": { "code": "FORBIDDEN", "message": "…", "fieldErrors": { "email": ["…"] } } }
 ```
 
-### Using Routes in Services
-```typescript
-import { API_ROUTES } from "@shared/constants/api-routes"
+- Routes authenticate with `requireApiUser()` (session cookie) → `401 UNAUTHENTICATED` when signed out.
+- JSON bodies are parsed and validated with Zod via `parseBody` → `400 VALIDATION_ERROR` with `fieldErrors`.
+- Domain errors map to HTTP statuses: `400 BAD_REQUEST`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `413 PAYLOAD_TOO_LARGE`, `415 UNSUPPORTED_MEDIA_TYPE`, `500 INTERNAL`.
+- Unknown/unexpected errors are logged through the app logger and returned as a generic 500.
 
-export const userService = {
-  getList: () => apiClient.get(API_ROUTES.USERS.BASE),
-  getById: (id: string) => apiClient.get(API_ROUTES.USERS.BY_ID(id)),
-}
-```
+## Auth
 
-### Adding New Routes
-1. Add endpoint to `api-routes.ts`
-2. Follow naming convention (UPPER_SNAKE_CASE)
-3. Include BY_ID for resources with CRUD
-4. Use in service files
+### `POST /api/auth/demo`
+Demo mode only. Body: `{ "userId": string }`. Looks up the seeded profile, sets the signed `draftly_demo_session` cookie, returns `{ data: { user } }`. Returns `403` in Supabase mode, `404` for an unknown profile.
 
----
+### `POST /api/auth/login`
+Supabase mode only. Body: `{ "email": string, "password": string }`. Signs in with Supabase Auth and returns the profile. Returns `403` in demo mode and `401` with a generic message for bad credentials.
 
-## API Client
+### `POST /api/auth/logout`
+Clears the session. In Supabase mode signs out the Supabase session; in demo mode clears the demo cookie. Returns `{ data: { signedOut: true } }`.
 
-**Location:** `src/shared/lib/api-client.ts`
+## Documents
 
-The API client is configured with Axios and includes interceptors for authentication and error handling.
+### `GET /api/documents`
+Returns summaries of every document the signed-in user owns or collaborates on, newest first. Optional query params:
+- `q` — case-insensitive filter over title, excerpt, owner name, owner email.
+- `scope` — `all` (default), `shared` (collaborator only), or `owned`.
 
-### Configuration
-```typescript
-import { apiClient } from "@shared/lib/api-client"
+### `POST /api/documents`
+Body: `{ "title"?: string, "content"?: TiptapDoc }`. Creates an empty document owned by the actor. Missing title defaults to `Untitled document`; title max 160 characters; content envelope must be `{ type: "doc", … }` and ≤ 1.5 MB serialized. Returns `201` with the full `DocumentDetail`.
 
-// Base URL: http://localhost:3001/api
-// Timeout: 10000ms
-// Headers: Content-Type: application/json
-```
+### `GET /api/documents/:id`
+Returns `DocumentDetail` (summary + Tiptap content) if the actor is owner, editor, or viewer. Returns `404` for missing or inaccessible documents (does not leak existence).
 
-### Interceptors
+### `PATCH /api/documents/:id`
+Body: `{ "title"?: string, "content"?: TiptapDoc }` with at least one field. Owner and editors may update; viewers get `403`. Returns the updated `DocumentDetail`.
 
-**Request Interceptor:**
-- Adds Authorization header with JWT token from localStorage
+### `DELETE /api/documents/:id`
+Owner only (`403` for editors/viewers). Deletes the document (cascading shares and attachment rows), removes stored original files, and returns `{ data: { deleted: true } }`.
 
-**Response Interceptor:**
-- Handles 401 Unauthorized by clearing token and redirecting to login
+## Sharing
 
----
+All share-management endpoints require the actor to be the document owner; editors and viewers receive `403`, outsiders receive `404`.
 
-## Creating Services
+### `GET /api/documents/:id/shares`
+Returns `DocumentShare[]` including each collaborator's profile fields and permission.
 
-### Service Structure
-```typescript
-// features/[name]/services/[name].service.ts
-import { apiClient } from "@shared/lib/api-client"
-import { createLogger } from "@shared/lib/logger"
-import type { [Type] } from "@shared/types"
+### `POST /api/documents/:id/shares`
+Body: `{ "email": string, "permission": "viewer" | "editor" }`. Email is trimmed, lowercased, and validated. Errors: `400` self-invite, `404` no Draftly account for that email, `409` duplicate collaborator. Returns `201` with the created `DocumentShare`.
 
-const logger = createLogger("[Name]")
+### `DELETE /api/documents/:id/shares/:shareId`
+Revokes a share if it belongs to the document; otherwise `404`. Returns `{ data: { revoked: true } }`.
 
-export const [name]Service = {
-  // Get all items
-  getList: async (params?: PaginationParams) => {
-    logger.info("Fetching [name] list")
-    const response = await apiClient.get<PaginatedResponse<[Type]>>("/[name]", { params })
-    return response.data
-  },
+## Uploads
 
-  // Get item by ID
-  getById: async (id: string) => {
-    logger.info("Fetching [name] by id", { id })
-    const response = await apiClient.get<[Type]>(`/[name]/${id}`)
-    return response.data
-  },
+### `POST /api/uploads`
+Node runtime. Multipart form data with a `file` field. Accepts `.txt`, `.md`, or `.docx` up to 2 MB. The file is validated, converted to a Draftly document owned by the actor, and stored as an original attachment. Errors: `400` (bad form data, unsupported/empty/unreadable/no-text file), `413` (too large), `401` (signed out). Returns `201` with the created `DocumentDetail`.
 
-  // Create new item
-  create: async (data: Omit<[Type], "id" | "createdAt" | "updatedAt">) => {
-    logger.info("Creating [name]")
-    const response = await apiClient.post<[Type]>/[name]", data)
-    return response.data
-  },
+## Pages (not JSON)
 
-  // Update item
-  update: async (id: string, data: Partial<[Type]>) => {
-    logger.info("Updating [name]", { id })
-    const response = await apiClient.put<[Type]>(`/[name]/${id}`, data)
-    return response.data
-  },
-
-  // Delete item
-  delete: async (id: string) => {
-    logger.info("Deleting [name]", { id })
-    await apiClient.delete(`/[name]/${id}`)
-  },
-}
-```
-
----
-
-## Error Handling
-
-### Using React Query
-```typescript
-import { useQuery } from "@tanstack/react-query"
-import { userService } from "@features/users/services/user.service"
-
-function UserList() {
-  const { data, isLoading, error } = useQuery({
-    queryKey: ["users"],
-    queryFn: () => userService.getList(),
-  })
-
-  if (isLoading) return <Loading />
-  if (error) return <Error error={error} />
-
-  return <UserTable users={data.data} />
-}
-```
-
-### Using Mutations
-```typescript
-import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { userService } from "@features/users/services/user.service"
-
-function CreateUser() {
-  const queryClient = useQueryClient()
-
-  const mutation = useMutation({
-    mutationFn: userService.create,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["users"] })
-      toast.success("User created successfully")
-    },
-    onError: (error) => {
-      toast.error("Failed to create user")
-      logger.error("Create user failed", error)
-    },
-  })
-
-  return (
-    <Button onClick={() => mutation.mutate({ name: "John" })}>
-      Create User
-    </Button>
-  )
-}
-```
-
----
-
-## Authentication
-
-### Token Storage
-- Token is stored in localStorage as "auth-token"
-- Token is automatically added to all requests via interceptor
-
-### Login Flow
-```typescript
-import { authService } from "@features/auth/services/auth.service"
-
-async function login(email: string, password: string) {
-  const result = await authService.login({ email, password })
-  localStorage.setItem("auth-token", result.token)
-  window.location.href = "/dashboard"
-}
-```
-
-### Logout Flow
-```typescript
-function logout() {
-  localStorage.removeItem("auth-token")
-  window.location.href = "/auth"
-}
-```
-
----
-
-## API Endpoints
-
-### Authentication
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | /auth/login | User login |
-| POST | /auth/register | User registration |
-| POST | /auth/logout | User logout |
-| GET | /auth/me | Get current user |
-
-### Users
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | /users | Get all users |
-| GET | /users/:id | Get user by ID |
-| POST | /users | Create user |
-| PUT | /users/:id | Update user |
-| DELETE | /users/:id | Delete user |
-
----
-
-## Version History
-
-| Version | Date | Changes |
-|---------|------|---------|
-| 1.0.0 | 2026-07-27 | Initial release with API client and interceptors |
+| Route | Behavior |
+| --- | --- |
+| `/` | Redirects to `/dashboard` when signed in, otherwise `/login` |
+| `/login` | Demo switcher or Supabase login form; redirects signed-in users to `/dashboard` |
+| `/dashboard` | Server-rendered library shell; supports `?view=all\|shared\|recent` |
+| `/documents/:id` | Server-rendered editor; `notFound()` (HTTP 404) for missing/inaccessible IDs |
+| Any other path | Branded not-found page |

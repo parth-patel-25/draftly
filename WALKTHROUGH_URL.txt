@@ -1,0 +1,70 @@
+Draftly — Walkthrough
+
+STATUS: PLACEHOLDER — the candidate will record the walkthrough and replace
+this file with the hosted URL.
+
+WALKTHROUGH_URL: <add hosted walkthrough video URL here>
+
+Reason
+------
+A narrated screen-recorded walkthrough video was not produced by the AI in
+the build environment (no hosting credentials or recording pipeline).
+Rather than provide a broken or misleading link, this file keeps the
+placeholder honestly and includes a short manual tour you can run locally in
+about five minutes.
+
+Manual tour (run `npm run dev` and open http://localhost:3000)
+
+1. Login
+   - The login page shows the demo accounts (Parth first).
+   - Click "Parth Patel" to enter the seeded workspace.
+
+2. Dashboard
+   - Warm editorial library with greeting, counts, spotlight ("Pick up where
+     you left off"), search (press "/"), and all / shared / recent views.
+   - Create a document, rename or delete one from the row actions menu.
+
+3. Editor and autosave
+   - Open "Q3 Product Strategy".
+   - Type in the body: status moves from "Unsaved changes" to "Saving…" to
+     "Saved". Reload the page to confirm the edit persisted.
+   - Try bold, italic, underline, headings, lists, quote, alignment,
+     undo/redo, and clear formatting in the toolbar.
+
+4. Sharing and permissions
+   - Click Share on a document you own (e.g. "Brand Voice Guidelines", where
+     Alex is already a viewer).
+   - Invite "alex@draftly.demo" as Can edit, then try inviting the same email
+     again to see duplicate rejection.
+   - Revoke Alex's access through the confirmation dialog, then re-invite as
+     Can view or Can edit.
+
+5. Switch accounts
+   - Use the account menu (sidebar or editor header) to switch to "Alex Rivera".
+   - Open the shared document: as an editor Alex gets the toolbar and no Share
+     button. As a viewer Alex gets a read-only notice and no toolbar.
+   - Direct API checks: as a viewer, PATCH /api/documents/<id> returns 403;
+     a non-owner GET on /api/documents/<id>/shares returns 403.
+
+6. Import
+   - Back on the dashboard, click Upload (or drag a file onto the drop zone).
+   - Import a .md, .txt, or .docx file (up to 2 MB). Markdown headings, lists,
+     quotes, and emphasis become editable document content.
+   - Try an unsupported file (for example .exe) to see client validation.
+
+7. Polish checks
+   - Toggle dark mode from the theme button.
+   - Resize to a phone width (390 px): the dashboard stacks correctly, opens a
+     navigation sheet, and the editor toolbar scrolls horizontally.
+   - Visit /documents/00000000-0000-4000-8000-000000000000 for the branded
+     404 page.
+
+What to read instead of a video
+-------------------------------
+- README.md             — setup, features, screenshots
+- ARCHITECTURE.md       — system design, authorization matrix, autosave, imports
+- SUBMISSION.md         — verified vs. pending deliverables and known gaps
+- docs/screenshots/     — login, dashboard, editor, sharing, dark mode, mobile
+
+If a video is required for the next stage, record with Loom/OBS using the tour
+above and update this file with the hosted URL.
