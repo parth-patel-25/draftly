@@ -66,7 +66,7 @@ export async function deleteStoredAttachments(storagePaths: string[]): Promise<v
 
   const uploadDir = path.resolve(getLocalUploadDir())
   for (const storagePath of storagePaths) {
-    const absolutePath = path.resolve(process.cwd(), storagePath)
+    const absolutePath = path.resolve(/* turbopackIgnore: true */ process.cwd(), storagePath)
     if (!absolutePath.startsWith(`${uploadDir}${path.sep}`)) continue
     try {
       await unlink(absolutePath)
