@@ -95,10 +95,10 @@ export function ShareDialog({
 
   const shares = sharesQuery.data
   const quickAddAccounts =
-    authMode === "demo"
+    authMode === "demo" && shares
       ? demoAccounts.filter(
           (account) =>
-            account.id !== owner.id && !(shares ?? []).some((share) => share.userId === account.id)
+            account.id !== owner.id && !shares.some((share) => share.userId === account.id)
         )
       : []
   const peopleCount = (shares?.length ?? 0) + 1
@@ -204,9 +204,11 @@ export function ShareDialog({
               <h3 id="access-heading" className="text-sm font-medium text-foreground">
                 People with access
               </h3>
-              <span className="font-mono text-[0.7rem] text-muted-foreground">
-                {peopleCount} {peopleCount === 1 ? "person" : "people"}
-              </span>
+              {!sharesQuery.isLoading && (
+                <span className="font-mono text-[0.7rem] text-muted-foreground">
+                  {peopleCount} {peopleCount === 1 ? "person" : "people"}
+                </span>
+              )}
             </div>
 
             <CollaboratorList
