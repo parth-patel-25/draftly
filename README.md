@@ -4,6 +4,9 @@
 
 Draftly is a full-stack [Next.js](https://nextjs.org) application built for the Ajaia LLC hiring assessment. It pairs a focused rich-text editor and calm editorial interface with real server-side persistence, file import, role-based sharing, and server-enforced permissions.
 
+**Live deployment:** [https://draftly-eta-six.vercel.app/](https://draftly-eta-six.vercel.app/) (Vercel + hosted Supabase — sign in with `parth@draftly.demo` / `draftly-demo-2026`)  
+**Repository:** [https://github.com/parth-patel-25/draftly](https://github.com/parth-patel-25/draftly)
+
 ![Draftly dashboard](docs/screenshots/dashboard.png)
 
 ## Quick start
@@ -174,7 +177,7 @@ Latest local verification:
 ## Known limitations
 
 - Editing is single-writer in practice: there is no realtime co-editing, presence, cursor sharing, or live update when another user changes a document. Refetch/reload shows their changes. Saves are last-write-wins with no CRDT/OT conflict resolution.
-- No hosted deployment is included (no deployment credentials were available). Supabase mode has been verified against a hosted Supabase project locally; see [SUBMISSION.md](SUBMISSION.md) for the exact deployment and walkthrough status.
+- The live deployment at https://draftly-eta-six.vercel.app/ runs Next.js on Vercel with hosted Supabase (Auth, Postgres, Storage). The local SQLite demo store is only for running without Supabase credentials. See [SUBMISSION.md](SUBMISSION.md) for the walkthrough-video status and remaining gaps.
 - Imported originals are stored and removed with their document, but there is no attachment browser UI. DOCX embedded images are skipped.
 - Demo mode is a review mechanism, not production authentication; never enable it in production without `DEMO_SESSION_SECRET`.
 - Document search is client-side over the signed-in user's accessible documents; there is no pagination yet.

@@ -3,9 +3,10 @@
 **Candidate:** Parth Patel  
 **Assessment:** Ajaia LLC — AI-Native Document Workspace  
 **Date:** December 29, 2026  
-**Repository:** local `main` branch in `/home/parth-patel/Projects/ajaia-assingment`
+**Live deployment:** https://draftly-eta-six.vercel.app/  
+**Repository:** https://github.com/parth-patel-25/draftly
 
-Draftly is a full-stack, AI-native collaborative document workspace built with Next.js App Router, React 19, strict TypeScript, Tailwind CSS v4, shadcn/ui (Radix), Tiptap, React Query, Zod, and Vitest. It includes a locally runnable demo workspace backed by real server-side persistence and a Supabase production path that has been verified against a hosted Supabase project (Postgres, Auth, Storage, RLS, and the seed script).
+Draftly is a full-stack, AI-native collaborative document workspace built with Next.js App Router, React 19, strict TypeScript, Tailwind CSS v4, shadcn/ui (Radix), Tiptap, React Query, Zod, and Vitest. It is deployed on Vercel with hosted Supabase (Postgres, Auth, Storage, RLS, and the seed script), and also includes a locally runnable demo workspace backed by real server-side SQLite persistence for review without external services.
 
 ![Draftly dashboard](docs/screenshots/dashboard.png)
 
@@ -33,7 +34,7 @@ Draftly is a full-stack, AI-native collaborative document workspace built with N
 | `AI_WORKFLOW.md` | ✅ **Complete** | How AI was used, guardrails, verification loop, issues found and fixed |
 | `SUBMISSION.md` | ✅ **This file** | Deliverable status and honest gaps |
 | `WALKTHROUGH_URL.txt` | ⚠️ **Pending recording** | The candidate will record the walkthrough and replace the placeholder URL; the file currently includes a manual tour |
-| Hosted deployment URL | ❌ **Not deployed** | No deployment credentials were available; use the placeholder in §5 |
+| Hosted deployment URL | ✅ **Live on Vercel** | https://draftly-eta-six.vercel.app/ — Next.js on Vercel with hosted Supabase (see §5) |
 
 ---
 
@@ -120,29 +121,36 @@ Not separately automated: the hosted verification was performed manually rather 
 
 ## 5. Deployment
 
-**Deployment status: NOT DEPLOYED.**
-
-No hosted URL is provided because no Vercel/Netlify/Supabase credentials were available during the assessment. Placeholder:
+**Deployment status: DEPLOYED on Vercel with hosted Supabase.**
 
 ```
-LIVE_URL: <not deployed — add deployment URL here>
+LIVE_URL: https://draftly-eta-six.vercel.app/
 ```
 
-Recommended path:
+What was deployed:
+- Next.js 16.5.3 app imported from `https://github.com/parth-patel-25/draftly` into Vercel.
+- Hosted Supabase project configured from the Dashboard (SQL migrations applied, demo accounts and workspace seeded with `npm run seed:supabase`).
+- Vercel environment variables: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_STORAGE_BUCKET` — no `DRAFTLY_DEMO_MODE`, no service-role key in the runtime.
+
+Live checks (December 29, 2026):
+- `GET /` returns `307` → `/login`.
+- `GET /login` returns `200` with the Supabase email/password form ("Sign in to your workspace").
+- `GET /api/documents` unauthenticated returns `401`.
+- Sign in on the live URL with a seeded account (`parth@draftly.demo` / `draftly-demo-2026`, see §4) to review library, editor/autosave, sharing, roles, and imports.
+
+To redeploy from scratch:
 1. Complete Supabase setup from §4.
-2. Import this repository into Vercel (Next.js 16.5.3; Node 22+).
-3. Set environment variables from `.env.example` (do **not** set `DRAFTLY_DEMO_MODE=true`; set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`; omit `SUPABASE_SERVICE_ROLE_KEY` from runtime if seeding is done separately).
+2. Import `https://github.com/parth-patel-25/draftly` into Vercel (Next.js 16.5.3; Node 22+).
+3. Set the environment variables from `.env.example` (do **not** set `DRAFTLY_DEMO_MODE=true`; set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_STORAGE_BUCKET`; omit `SUPABASE_SERVICE_ROLE_KEY` from runtime since seeding is done separately).
 4. Deploy and smoke-test login, library, editing, import, and sharing on the deployed URL.
-5. Optionally add `DEMO_SESSION_SECRET` only if you deliberately want passwordless demo review on the deployment with `DRAFTLY_DEMO_MODE=true`.
 
-The production build was verified locally with `npm run build`; the local demo store is filesystem-backed and is intended for local review, not serverless production persistence.
+The production build was verified locally with `npm run build`; the local SQLite demo store is filesystem-backed and is intended for local review, not serverless production persistence.
 
 ---
 
 ## 6. Pending, partial, and intentionally out-of-scope items
 
 **Pending**
-- Hosted deployment (see §5).
 - Screen-recorded walkthrough video — the candidate will record it and replace the placeholder in `WALKTHROUGH_URL.txt`.
 
 **Partial / deliberate trade-offs**
@@ -161,14 +169,16 @@ The production build was verified locally with `npm run build`; the local demo s
 
 ## 7. Suggested review path (5 minutes)
 
-1. Open `/login`, click **Parth Patel** → view the dashboard (search, views, spotlight).
+On the live deployment (https://draftly-eta-six.vercel.app/), start at `/login` and sign in with the seeded email and password (`parth@draftly.demo` / `draftly-demo-2026`); use **Back to sign in** from the account menu to switch users. For the local demo mode described below, open `/login` and click **Parth Patel**.
+
+1. Open `/login` (click **Parth Patel** in local demo mode, or sign in with email/password on the live deployment) → view the dashboard (search, views, spotlight).
 2. Open **Q3 Product Strategy** → try formatting, edit the title/content → watch `Unsaved changes` → `Saving…` → `Saved`; reload to confirm persistence.
 3. Open **Share** on a document you own → invite `alex@draftly.demo` as Viewer, try a duplicate invite, revoke, re-invite as Editor.
 4. Switch to **Alex Rivera** from the account menu → open the shared document → confirm toolbar and editing; have Parth switch Alex to Viewer and confirm the read-only state and `403` on direct API writes.
 5. Back on the dashboard, use **Upload** to import a `.md`, `.txt`, or `.docx` file (or drag/drop) → confirm the converted document opens; try an unsupported file.
 6. Toggle dark mode and resize to mobile width; visit a non-existent `/documents/<uuid>` to see the branded 404.
 
-When the app is running in Supabase mode (Supabase env vars set), sign in with the seeded email and password (`parth@draftly.demo` / `draftly-demo-2026`) instead of clicking a demo account, and use **Back to sign in** from the account menu to switch users.
+Both the live deployment and local Supabase mode use the email/password form; only local demo mode (no Supabase env vars) shows the demo account buttons.
 
 ---
 
@@ -178,4 +188,4 @@ When the app is running in Supabase mode (Supabase env vars set), sign in with t
 2. Add optimistic concurrency and realtime collaboration (presence, cursors, live share revocation).
 3. Commit a Playwright E2E suite and wire `npm run check` into CI.
 4. Add server-side search/pagination, document history, and attachment management.
-5. Deploy to Vercel + Supabase and record the walkthrough video.
+5. Record and publish the walkthrough video, and add a CI/CD smoke check for the deployed URL.

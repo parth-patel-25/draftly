@@ -13,7 +13,9 @@ Rather than provide a broken or misleading link, this file keeps the
 placeholder honestly and includes a short manual tour you can run locally in
 about five minutes.
 
-Manual tour (run `npm run dev` and open http://localhost:3000)
+Manual tour (live deployment: https://draftly-eta-six.vercel.app/ — sign in
+with parth@draftly.demo / draftly-demo-2026; or run `npm run dev` and open
+http://localhost:3000 for the local demo mode)
 
 1. Login
    - The login page shows the demo accounts (Parth first).
