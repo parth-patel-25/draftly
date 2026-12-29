@@ -27,9 +27,17 @@ export function jsonError(
   status: number,
   code: string,
   message: string,
-  fieldErrors?: Record<string, string[]>
+  fieldErrors?: Record<string, string[]>,
+  details?: ApiErrorBody["error"]["details"]
 ): NextResponse {
-  const body: ApiErrorBody = { error: { code, message, ...(fieldErrors ? { fieldErrors } : {}) } }
+  const body: ApiErrorBody = {
+    error: {
+      code,
+      message,
+      ...(fieldErrors ? { fieldErrors } : {}),
+      ...(details ? { details } : {}),
+    },
+  }
   return NextResponse.json(body, { status })
 }
 
@@ -38,7 +46,7 @@ export async function handleApiError(error: unknown, scope: string): Promise<Nex
     return jsonError(400, "VALIDATION_ERROR", error.firstMessage, error.fieldErrors)
   }
   if (error instanceof AppError) {
-    return jsonError(error.status, error.code, error.message)
+    return jsonError(error.status, error.code, error.message, undefined, error.details)
   }
   log.error(`${scope} failed`, error)
   return jsonError(500, "INTERNAL", "Something went wrong on our side. Please try again.")

@@ -37,6 +37,7 @@ interface DocumentRow extends ProfileRow {
   owner_id: string
   document_created_at: string
   updated_at: string
+  version: number
   share_permission: SharePermission | null
 }
 
@@ -59,6 +60,7 @@ const DOCUMENT_SELECT = `
     d.owner_id,
     d.created_at AS document_created_at,
     d.updated_at,
+    d.version,
     ds.permission AS share_permission,
     p.id,
     p.email,
@@ -109,6 +111,7 @@ function mapSummary(row: DocumentRow, userId: string): DocumentSummary {
     role: rowRole(row, userId),
     createdAt: row.document_created_at,
     updatedAt: row.updated_at,
+    version: row.version,
   }
 }
 
@@ -194,6 +197,7 @@ export class LocalRepository implements DraftlyRepository {
           owner_id: string
           created_at: string
           updated_at: string
+          version: number
         }
       | undefined
     if (!row) return null
@@ -204,6 +208,7 @@ export class LocalRepository implements DraftlyRepository {
       ownerId: row.owner_id,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
+      version: row.version,
     }
   }
 
@@ -223,19 +228,48 @@ export class LocalRepository implements DraftlyRepository {
       ownerId: input.ownerId,
       createdAt: now,
       updatedAt: now,
+      version: 1,
     }
   }
 
-  async updateDocument(id: string, patch: UpdateDocumentPatch): Promise<DocumentRecord> {
+  async updateDocument(
+    id: string,
+    patch: UpdateDocumentPatch,
+    expectedVersion?: number
+  ): Promise<DocumentRecord | null> {
     const existing = await this.getDocumentRecord(id)
-    if (!existing) throw new NotFoundError("Document not found")
+    if (!existing) return null
     const title = patch.title ?? existing.title
     const content = patch.content ? normalizeContent(patch.content) : existing.content
     const updatedAt = new Date().toISOString()
-    this.db
-      .prepare("UPDATE documents SET title = ?, content = ?, updated_at = ? WHERE id = ?")
-      .run(title, JSON.stringify(content), updatedAt, id)
-    return { ...existing, title, content, updatedAt }
+
+    // The version guard lives in the WHERE clause so the check and the write are
+    // one atomic statement. A stale writer matches zero rows and gets `null`.
+    const row =
+      expectedVersion === undefined
+        ? (this.db
+            .prepare(
+              `UPDATE documents
+               SET title = ?, content = ?, updated_at = ?, version = version + 1
+               WHERE id = ?
+               RETURNING version`
+            )
+            .get(title, JSON.stringify(content), updatedAt, id) as
+            | { version: number }
+            | undefined)
+        : (this.db
+            .prepare(
+              `UPDATE documents
+               SET title = ?, content = ?, updated_at = ?, version = version + 1
+               WHERE id = ? AND version = ?
+               RETURNING version`
+            )
+            .get(title, JSON.stringify(content), updatedAt, id, expectedVersion) as
+            | { version: number }
+            | undefined)
+
+    if (!row) return null
+    return { ...existing, title, content, updatedAt, version: row.version }
   }
 
   async deleteDocument(id: string): Promise<void> {

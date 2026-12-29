@@ -46,7 +46,21 @@ export function SaveStatus({ status, lastSavedAt, errorMessage, onRetry, classNa
     )
   }
 
-  const copy: Record<Exclude<SaveStatusValue, "error">, string> = {
+  if (status === "conflict") {
+    return (
+      <span
+        role="status"
+        aria-live="polite"
+        title="Someone else saved a newer version. Review the conflict below."
+        className={cn("inline-flex items-center gap-1.5 text-xs font-medium text-destructive", className)}
+      >
+        <AlertCircleIcon className="size-3.5" />
+        Needs review
+      </span>
+    )
+  }
+
+  const copy: Record<Exclude<SaveStatusValue, "error" | "conflict">, string> = {
     saved: "Saved",
     saving: "Saving…",
     unsaved: "Unsaved changes",

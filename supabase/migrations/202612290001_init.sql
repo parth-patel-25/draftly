@@ -22,7 +22,8 @@ create table if not exists public.documents (
     check (jsonb_typeof(content) = 'object'),
   owner_id uuid not null references public.profiles(id) on delete cascade,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  version integer not null default 1 check (version >= 1)
 );
 
 create index if not exists documents_owner_updated_idx

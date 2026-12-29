@@ -41,6 +41,7 @@ interface DocumentRow {
   owner_id: string
   created_at: string
   updated_at: string
+  version: number
   owner: ProfileRow | ProfileRow[] | null
   shares?: ShareEmbedRow[]
 }
@@ -66,10 +67,12 @@ interface AttachmentRow {
 }
 
 const DOCUMENT_SELECT = `
-  id, title, content, owner_id, created_at, updated_at,
+  id, title, content, owner_id, created_at, updated_at, version,
   owner:profiles!documents_owner_id_fkey(id, email, full_name, avatar_url, created_at),
   shares:document_shares(shared_with_user_id, permission)
 `
+
+const DOCUMENT_RETURNING = "id, title, content, owner_id, created_at, updated_at, version"
 
 const SHARE_SELECT = `
   id, document_id, shared_with_user_id, permission, created_at,
@@ -115,6 +118,7 @@ function mapSummary(row: DocumentRow, userId: string): DocumentSummary {
     role: roleFor(row, userId),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    version: row.version,
   }
 }
 
@@ -153,6 +157,7 @@ function mapDocumentRecord(row: Omit<DocumentRow, "owner" | "shares">): Document
     ownerId: row.owner_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    version: row.version,
   }
 }
 
@@ -215,7 +220,7 @@ export class SupabaseRepository implements DraftlyRepository {
   async getDocumentRecord(id: string): Promise<DocumentRecord | null> {
     const { data, error } = await this.client
       .from("documents")
-      .select("id, title, content, owner_id, created_at, updated_at")
+      .select(DOCUMENT_RETURNING)
       .eq("id", id)
       .maybeSingle()
     if (error) throw error
@@ -235,24 +240,28 @@ export class SupabaseRepository implements DraftlyRepository {
         created_at: now,
         updated_at: now,
       })
-      .select("id, title, content, owner_id, created_at, updated_at")
+      .select(DOCUMENT_RETURNING)
       .single()
     if (error) throw error
     return mapDocumentRecord(data as Omit<DocumentRow, "owner" | "shares">)
   }
 
-  async updateDocument(id: string, patch: UpdateDocumentPatch): Promise<DocumentRecord> {
+  async updateDocument(
+    id: string,
+    patch: UpdateDocumentPatch,
+    expectedVersion?: number
+  ): Promise<DocumentRecord | null> {
     const update: Record<string, unknown> = { updated_at: new Date().toISOString() }
     if (patch.title !== undefined) update.title = patch.title
     if (patch.content !== undefined) update.content = normalizeContent(patch.content)
-    const { data, error } = await this.client
-      .from("documents")
-      .update(update)
-      .eq("id", id)
-      .select("id, title, content, owner_id, created_at, updated_at")
-      .maybeSingle()
+
+    // The database trigger bumps `version` and the optional version filter makes
+    // the check-and-write atomic: a stale editor gets zero rows back (null).
+    let query = this.client.from("documents").update(update).eq("id", id)
+    if (expectedVersion !== undefined) query = query.eq("version", expectedVersion)
+    const { data, error } = await query.select(DOCUMENT_RETURNING).maybeSingle()
     if (error) throw error
-    if (!data) throw new NotFoundError("Document not found")
+    if (!data) return null
     return mapDocumentRecord(data as Omit<DocumentRow, "owner" | "shares">)
   }
 

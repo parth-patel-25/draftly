@@ -51,7 +51,16 @@ export interface DraftlyRepository {
   getDocumentForUser(id: string, userId: string): Promise<DocumentDetail | null>
   getDocumentRecord(id: string): Promise<DocumentRecord | null>
   insertDocument(input: InsertDocumentInput): Promise<DocumentRecord>
-  updateDocument(id: string, patch: UpdateDocumentPatch): Promise<DocumentRecord>
+  /**
+   * Applies a patch and bumps `version` by one. When `expectedVersion` is
+   * supplied the write only happens if the stored version matches; `null`
+   * means the document is missing or has moved on (optimistic conflict).
+   */
+  updateDocument(
+    id: string,
+    patch: UpdateDocumentPatch,
+    expectedVersion?: number
+  ): Promise<DocumentRecord | null>
   deleteDocument(id: string): Promise<void>
 
   listShares(documentId: string): Promise<DocumentShare[]>

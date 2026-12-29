@@ -46,6 +46,7 @@ export default async function DocumentPage({ params }: DocumentPageProps) {
 
   return (
     <DocumentWorkspace
+      key={document.id}
       document={document}
       user={user}
       authMode={authMode}

@@ -4,6 +4,7 @@ import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 
+import { ConflictBanner } from "@/components/editor/conflict-banner"
 import { DocumentEditor } from "@/components/editor/document-editor"
 import { EditorHeader } from "@/components/editor/editor-header"
 import { ShareDialog } from "@/components/sharing/share-dialog"
@@ -34,10 +35,18 @@ export function DocumentWorkspace({
     initialTitle: document.title,
     initialContent: document.content,
     initialUpdatedAt: document.updatedAt,
+    initialVersion: document.version,
     canEdit,
+    onRemoteApplied: () => {
+      toast.info("Updated with the latest changes from another collaborator.")
+    },
   })
 
   async function handleBack() {
+    if (autosave.conflict) {
+      toast.error("Resolve the version conflict before leaving so no edits are lost.")
+      return
+    }
     const saved = await autosave.flush()
     if (!saved) {
       toast.error(
@@ -46,6 +55,18 @@ export function DocumentWorkspace({
       return
     }
     router.push(ROUTES.dashboard)
+  }
+
+  function handleReloadLatest() {
+    void autosave.reloadLatest().then((resolved) => {
+      if (resolved) toast.info("Loaded the latest version of this document.")
+    })
+  }
+
+  function handleKeepMyVersion() {
+    void autosave.keepMyVersion().then((resolved) => {
+      if (resolved) toast.success("Your version was saved.")
+    })
   }
 
   return (
@@ -66,6 +87,7 @@ export function DocumentWorkspace({
 
       <DocumentEditor
         initialContent={document.content}
+        externalContent={autosave.externalContent}
         title={autosave.title}
         onTitleChange={autosave.onTitleChange}
         onTitleBlur={autosave.finalizeTitle}
@@ -74,6 +96,16 @@ export function DocumentWorkspace({
         role={document.role}
         owner={document.owner}
       />
+
+      {autosave.conflict && (
+        <ConflictBanner
+          conflict={autosave.conflict}
+          resolving={autosave.resolving}
+          error={autosave.conflictError}
+          onReloadLatest={handleReloadLatest}
+          onKeepMyVersion={handleKeepMyVersion}
+        />
+      )}
 
       {shareOpen && (
         <ShareDialog

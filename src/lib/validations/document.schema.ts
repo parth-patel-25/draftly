@@ -34,6 +34,16 @@ export const updateDocumentSchema = z
   .object({
     title: titleSchema.optional(),
     content: tiptapContentSchema.optional(),
+    /**
+     * Version the editor loaded. When present, the write only succeeds if the
+     * document is still at that version; otherwise the server answers 409 so
+     * concurrent edits are never silently overwritten.
+     */
+    baseVersion: z
+      .number({ error: "baseVersion must be a number" })
+      .int("baseVersion must be a whole number")
+      .min(1, "baseVersion must be at least 1")
+      .optional(),
   })
   .refine((value) => value.title !== undefined || value.content !== undefined, {
     message: "Provide a title or content to update",

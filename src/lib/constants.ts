@@ -2,6 +2,8 @@ export const APP_NAME = "Draftly"
 export const APP_TAGLINE = "Your workspace for ideas and documents."
 
 export const AUTOSAVE_DELAY_MS = 900
+/** How often an open editor checks for newer server versions written by others. */
+export const LIVE_SYNC_INTERVAL_MS = 5_000
 export const MAX_TITLE_LENGTH = 160
 export const MAX_CONTENT_BYTES = 1_500_000
 export const EMPTY_DOCUMENT_TITLE = "Untitled document"

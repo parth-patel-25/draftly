@@ -1,5 +1,6 @@
 "use client"
 
+import { useEffect, useRef } from "react"
 import type { JSONContent } from "@tiptap/core"
 import { Placeholder } from "@tiptap/extensions"
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react"
@@ -11,10 +12,13 @@ import { PermissionBadge } from "@/components/dashboard/permission-badge"
 import { EditorToolbar } from "@/components/editor/editor-toolbar"
 import { UserAvatar } from "@/components/layout/user-avatar"
 import { EMPTY_DOCUMENT_TITLE, MAX_TITLE_LENGTH } from "@/lib/constants"
+import type { ExternalDocumentContent } from "@/hooks/use-document-autosave"
 import type { DocumentRole, Profile } from "@/types"
 
 interface DocumentEditorProps {
   initialContent: JSONContent
+  /** Newer server content pushed in after an idle remote sync or conflict reload. */
+  externalContent: ExternalDocumentContent | null
   title: string
   onTitleChange: (value: string) => void
   onTitleBlur: () => void
@@ -34,13 +38,16 @@ const EDITOR_ATTRIBUTES = {
 
 function EditorSurface({
   initialContent,
+  externalContent,
   canEdit,
   onContentChange,
 }: {
   initialContent: JSONContent
+  externalContent: ExternalDocumentContent | null
   canEdit: boolean
   onContentChange: (content: JSONContent) => void
 }) {
+  const appliedRevisionRef = useRef(0)
   const editor = useEditor({
     immediatelyRender: false,
     editable: canEdit,
@@ -62,6 +69,15 @@ function EditorSurface({
       if (canEdit) onContentChange(instance.getJSON())
     },
   })
+
+  // Pull in server content that arrived after mount (idle remote sync, conflict
+  // reload) without emitting an update, so it is not treated as a local edit.
+  useEffect(() => {
+    if (!editor || !externalContent) return
+    if (externalContent.revision === appliedRevisionRef.current) return
+    appliedRevisionRef.current = externalContent.revision
+    editor.commands.setContent(externalContent.content, { emitUpdate: false })
+  }, [editor, externalContent])
 
   return (
     <>
@@ -119,6 +135,7 @@ function WordCount({ editor }: { editor: NonNullable<ReturnType<typeof useEditor
 
 export function DocumentEditor({
   initialContent,
+  externalContent,
   title,
   onTitleChange,
   onTitleBlur,
@@ -179,6 +196,7 @@ export function DocumentEditor({
 
       <EditorSurface
         initialContent={initialContent}
+        externalContent={externalContent}
         canEdit={canEdit}
         onContentChange={onContentChange}
       />

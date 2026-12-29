@@ -4,19 +4,28 @@ export type AppErrorCode =
   | "FORBIDDEN"
   | "NOT_FOUND"
   | "CONFLICT"
+  | "VERSION_CONFLICT"
   | "PAYLOAD_TOO_LARGE"
   | "UNSUPPORTED_MEDIA_TYPE"
   | "INTERNAL"
 
+export interface AppErrorDetails {
+  [key: string]: unknown
+  currentVersion?: number
+  updatedAt?: string
+}
+
 export class AppError extends Error {
   readonly status: number
   readonly code: AppErrorCode
+  readonly details?: AppErrorDetails
 
-  constructor(status: number, code: AppErrorCode, message: string) {
+  constructor(status: number, code: AppErrorCode, message: string, details?: AppErrorDetails) {
     super(message)
     this.name = "AppError"
     this.status = status
     this.code = code
+    this.details = details
   }
 }
 
@@ -47,6 +56,23 @@ export class NotFoundError extends AppError {
 export class ConflictError extends AppError {
   constructor(message: string) {
     super(409, "CONFLICT", message)
+  }
+}
+
+/**
+ * Raised when a write carries an outdated `baseVersion`. The caller's changes
+ * were NOT applied; `details` carries the current server version so the client
+ * can offer reload-or-overwrite resolution instead of silently losing work.
+ */
+export class VersionConflictError extends AppError {
+  constructor(currentVersion: number, updatedAt: string) {
+    super(
+      409,
+      "VERSION_CONFLICT",
+      "This document was changed by someone else while you were editing. Reload the latest version or keep yours.",
+      { currentVersion, updatedAt }
+    )
+    this.name = "VersionConflictError"
   }
 }
 

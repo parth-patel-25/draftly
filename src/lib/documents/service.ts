@@ -1,7 +1,7 @@
 import type { JSONContent } from "@tiptap/core"
 
 import { EMPTY_DOCUMENT_TITLE } from "@/lib/constants"
-import { ForbiddenError, NotFoundError } from "@/lib/data/errors"
+import { ForbiddenError, NotFoundError, VersionConflictError } from "@/lib/data/errors"
 import type { DraftlyRepository, UpdateDocumentPatch } from "@/lib/data/repository"
 import { EMPTY_DOCUMENT_CONTENT, normalizeContent } from "@/lib/documents/content"
 import type { CreateDocumentInput, UpdateDocumentInput } from "@/lib/validations"
@@ -54,7 +54,15 @@ export async function updateDocument(
   if (input.title !== undefined) patch.title = input.title
   if (input.content !== undefined) patch.content = normalizeContent(input.content as JSONContent)
 
-  await repository.updateDocument(documentId, patch)
+  // When the editor tells us which version its changes are based on, the write
+  // is optimistic: a newer stored version means someone else saved first and we
+  // refuse to overwrite their work. Callers that omit baseVersion keep the old
+  // unconditional behaviour (used by scripts and simple API clients).
+  const updated = await repository.updateDocument(documentId, patch, input.baseVersion)
+  if (!updated) {
+    const latest = await getDocument(actor, documentId, repository)
+    throw new VersionConflictError(latest.version, latest.updatedAt)
+  }
   return getDocument(actor, documentId, repository)
 }
 

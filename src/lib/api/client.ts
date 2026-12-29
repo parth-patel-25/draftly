@@ -1,21 +1,24 @@
-import type { ApiErrorBody } from "@/types"
+import type { ApiErrorBody, ApiErrorDetails } from "@/types"
 
 export class ApiClientError extends Error {
   readonly status: number
   readonly code: string
   readonly fieldErrors?: Record<string, string[]>
+  readonly details?: ApiErrorDetails
 
   constructor(
     message: string,
     status: number,
     code = "REQUEST_FAILED",
-    fieldErrors?: Record<string, string[]>
+    fieldErrors?: Record<string, string[]>,
+    details?: ApiErrorDetails
   ) {
     super(message)
     this.name = "ApiClientError"
     this.status = status
     this.code = code
     this.fieldErrors = fieldErrors
+    this.details = details
   }
 }
 
@@ -57,7 +60,8 @@ export async function apiRequest<T>(url: string, options: ApiRequestOptions = {}
       errorBody?.message ?? "Something went wrong. Please try again.",
       response.status,
       errorBody?.code ?? "REQUEST_FAILED",
-      errorBody?.fieldErrors
+      errorBody?.fieldErrors,
+      errorBody?.details
     )
   }
 

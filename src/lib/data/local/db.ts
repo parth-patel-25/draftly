@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS documents (
   content TEXT NOT NULL,
   owner_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE INDEX IF NOT EXISTS documents_owner_idx ON documents(owner_id, updated_at DESC);
@@ -115,8 +116,17 @@ export function openLocalDatabase(dbPath: string, seed = true): DatabaseSync {
     db.exec("PRAGMA journal_mode = WAL")
   }
   db.exec(SCHEMA)
+  ensureDocumentVersionColumn(db)
   if (seed) seedDatabase(db)
   return db
+}
+
+/** Adds the optimistic-concurrency `version` column to databases created before it existed. */
+function ensureDocumentVersionColumn(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(documents)").all() as Array<{ name: string }>
+  if (!columns.some((column) => column.name === "version")) {
+    db.exec("ALTER TABLE documents ADD COLUMN version INTEGER NOT NULL DEFAULT 1")
+  }
 }
 
 export function resolveDefaultDbPath(): string {

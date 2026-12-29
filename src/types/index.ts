@@ -21,6 +21,7 @@ export interface DocumentRecord {
   ownerId: string
   createdAt: string
   updatedAt: string
+  version: number
 }
 
 export interface DocumentSummary {
@@ -32,6 +33,7 @@ export interface DocumentSummary {
   role: DocumentRole
   createdAt: string
   updatedAt: string
+  version: number
 }
 
 export interface DocumentDetail extends DocumentSummary {
@@ -60,11 +62,17 @@ export interface Attachment {
   createdAt: string
 }
 
+export interface ApiErrorDetails {
+  currentVersion?: number
+  updatedAt?: string
+}
+
 export interface ApiErrorBody {
   error: {
     code: string
     message: string
     fieldErrors?: Record<string, string[]>
+    details?: ApiErrorDetails
   }
 }
 
